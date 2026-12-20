@@ -26,6 +26,10 @@ import {
   EntitlementError,
   generationEntitlements,
 } from "../lib/generation-entitlements";
+import {
+  buildGarmentArtworkPrompt,
+  garmentArtworkZoneSchema,
+} from "../lib/garment-artwork";
 
 const router: IRouter = Router();
 
@@ -322,12 +326,17 @@ router.post("/ai/visual-review", async (req, res): Promise<void> => {
 });
 
 const heroImageRequestSchema = z.object({
-  prompt: z.string().min(1).max(600),
+  prompt: z.string().min(1).max(1_200),
   kind: z
-    .enum(["motif", "fabric", "garment-top", "garment-bottom"])
+    .enum(["motif", "fabric", "garment-top", "garment-bottom", "garment-zone"])
     .optional()
     .default("motif"),
+  zone: garmentArtworkZoneSchema.optional(),
+  repairInstruction: z.string().min(1).max(300).optional(),
   generationId: z.string().regex(/^[A-Za-z0-9:_-]{8,200}$/),
+}).superRefine((request, ctx) => {
+  if (request.kind === "garment-zone" && !request.zone)
+    ctx.addIssue({ code: "custom", path: ["zone"], message: "A garment zone is required" });
 });
 
 // Generates the actual artwork described in the prompt (gpt-image-1, transparent PNG).
@@ -364,12 +373,24 @@ router.post("/ai/hero-image", async (req, res): Promise<void> => {
     }
     const kind = parsed.data.kind;
     const isFabric = kind === "fabric";
-    const isGarment = kind === "garment-top" || kind === "garment-bottom";
+    const isZoneArtwork = kind === "garment-zone";
+    const isGarment = kind === "garment-top" || kind === "garment-bottom" || isZoneArtwork;
+    const zone = parsed.data.zone;
+    if (isZoneArtwork && !zone) {
+      res.status(400).json({ error: "A garment zone is required" });
+      return;
+    }
     const garmentPart =
       kind === "garment-top"
         ? "the UPPER-BODY garment (shirt, hoodie, jacket, sweater — whatever upper-body clothing the description mentions or implies)"
         : "the LOWER-BODY garment (trousers, jeans, skirt, shorts — whatever lower-body clothing the description mentions or implies)";
-    const imagePrompt = isGarment
+    const imagePrompt = isZoneArtwork && zone
+      ? buildGarmentArtworkPrompt({
+          brief: parsed.data.prompt,
+          zone,
+          repairInstruction: parsed.data.repairInstruction,
+        })
+      : isGarment
       ? [
           `Photorealistic flat clothing texture: the front cloth panel of ${garmentPart}.`,
           `The outfit described by the user: ${parsed.data.prompt}.`,
@@ -406,9 +427,9 @@ router.post("/ai/hero-image", async (req, res): Promise<void> => {
     const result = await openai.images.generate({
       model: "gpt-image-1",
       prompt: imagePrompt,
-      size: "1024x1024",
+      size: isZoneArtwork && zone?.includes("leg") ? "1024x1536" : "1024x1024",
       background: isFabric || isGarment ? "opaque" : "transparent",
-      quality: "medium",
+      quality: isZoneArtwork ? "high" : "medium",
     });
 
     const b64 = result.data?.[0]?.b64_json;

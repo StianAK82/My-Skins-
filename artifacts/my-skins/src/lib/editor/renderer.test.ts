@@ -273,6 +273,31 @@ test("preloadOverlayImages resolves overlay sources before export render", async
   }
 });
 
+test("preloadOverlayImages fails export when a required garment image cannot load", async () => {
+  const previousImage = globalThis.Image;
+  class FailedImage {
+    onload: null | (() => void) = null;
+    onerror: null | (() => void) = null;
+    decoding = "";
+    set src(_value: string) {
+      if (this.onerror) this.onerror();
+    }
+  }
+  globalThis.Image = FailedImage as unknown as typeof Image;
+
+  try {
+    const state: DesignState = {
+      ...baseState,
+      layers: [
+        { id: "broken", name: "Required artwork", type: "imageLayer", zone: "front", assetCategory: "garment-panel", image: "data:image/png;base64,broken-panel-unique", transform: { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1, visible: true, locked: false } },
+      ],
+    };
+    await assert.rejects(preloadOverlayImages(state), /Unable to load a design image required for export/);
+  } finally {
+    globalThis.Image = previousImage;
+  }
+});
+
 test("export operations are deterministic for representative layered designs", () => {
   const canvasA = new FakeCanvas();
   const canvasB = new FakeCanvas();
@@ -365,6 +390,40 @@ test("renderer uses category-driven overlay sizing for trim assets to match expo
     assert.ok(drawOp);
     const [, , , width, height] = drawOp?.args ?? [];
     assert.equal(Number(width) > Number(height), true);
+  } finally {
+    globalThis.Image = previousImage;
+  }
+});
+
+test("garment panel artwork covers portrait Roblox leg UV zones without leaving gaps", () => {
+  const previousImage = globalThis.Image;
+  class LoadedImage {
+    onload: null | (() => void) = null;
+    onerror: null | (() => void) = null;
+    decoding = "";
+    width = 1024;
+    height = 1536;
+    set src(_value: string) {
+      if (this.onload) this.onload();
+    }
+  }
+  globalThis.Image = LoadedImage as unknown as typeof Image;
+
+  try {
+    const state: DesignState = {
+      ...baseState,
+      layers: [
+        { id: "leg", name: "AI-bukse-left_leg_front", type: "imageLayer", zone: "left_leg_front", assetCategory: "garment-panel", image: "data:image/png;base64,portrait-panel", transform: { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1, visible: true, locked: false } },
+      ],
+    };
+    renderDesignToCanvas(state, new FakeCanvas() as unknown as HTMLCanvasElement);
+    const canvas = new FakeCanvas();
+    renderDesignToCanvas(state, canvas as unknown as HTMLCanvasElement);
+    const draw = canvas.context.ops.find((op) => op.name === "drawImage");
+    assert.ok(draw);
+    assert.equal(draw?.args?.length, 5);
+    assert.equal(Number(draw?.args?.[3]) >= 64, true);
+    assert.equal(Number(draw?.args?.[4]) >= 192, true);
   } finally {
     globalThis.Image = previousImage;
   }

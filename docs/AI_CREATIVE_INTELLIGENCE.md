@@ -108,6 +108,14 @@ elements, modules, placement, accessories, custom parts, and universal items. It
 does not prove that the rendered mesh visually matches the concept; that requires
 the planned multi-view vision benchmark.
 
+Classic clothing artwork is generated as a separate AI image for each requested
+UV region (torso front/back, sleeves, and trouser legs). Those images are compiled
+into the existing Roblox atlas, and the same rendered atlas is used by preview
+and export. A five-view review can request one targeted panel regeneration when
+it returns a concrete texture defect and a valid UV region; non-texture defects
+remain unresolved instead of being represented as repaired. This increases the
+number of image-provider calls, which must be measured in the manual benchmark.
+
 The permanent benchmark manifest is
 `artifacts/api-server/quality-tests/creative-intelligence-suite.json`. It covers a
 knight, ordinary clothing, princess, pirate, robot, football kit, and an original

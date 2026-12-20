@@ -1,5 +1,7 @@
 import { TEMPLATE_SIZE, TEMPLATE_ZONES } from "./templates";
 
+const PANTS_ARTWORK_ZONES = ["left_leg_front", "right_leg_front", "left_leg_back", "right_leg_back"] as const;
+
 /** Files that together make up one complete classic outfit. */
 export type OutfitFiles = {
   shirt: string; // full 585x559 shirt template PNG
@@ -55,6 +57,7 @@ export async function renderPantsTexture(input: {
   accent: string;
   motifUrl?: string;
   fabricUrl?: string;
+  panels?: Partial<Record<(typeof PANTS_ARTWORK_ZONES)[number], string>>;
 }): Promise<string> {
   const canvas = document.createElement("canvas");
   canvas.width = TEMPLATE_SIZE.width;
@@ -68,35 +71,56 @@ export async function renderPantsTexture(input: {
   const zones = TEMPLATE_ZONES.pants;
   const legs = [zones.left_leg_front, zones.right_leg_front, zones.left_leg_back, zones.right_leg_back];
 
-  // If we have an AI fabric texture, fill every zone with it so the pants match the shirt.
-  const fabricImg = input.fabricUrl ? await loadImage(input.fabricUrl) : null;
-  if (fabricImg) {
-    for (const zone of Object.values(zones)) {
+  if (input.panels && Object.keys(input.panels).length > 0) {
+    for (const zoneKey of PANTS_ARTWORK_ZONES) {
+      const imageUrl = input.panels[zoneKey];
+      if (!imageUrl) throw new Error(`Missing generated pants artwork for ${zoneKey}`);
+      const zone = zones[zoneKey];
+      const image = await loadImage(imageUrl);
+      if (!image) throw new Error(`Unable to load generated pants artwork for ${zoneKey}`);
+      const sourceWidth = image.naturalWidth || image.width;
+      const sourceHeight = image.naturalHeight || image.height;
+      const scale = Math.max(zone.width / sourceWidth, zone.height / sourceHeight);
+      const width = sourceWidth * scale;
+      const height = sourceHeight * scale;
       ctx.save();
       ctx.beginPath();
       ctx.rect(zone.left, zone.top, zone.width, zone.height);
       ctx.clip();
-      const size = Math.max(zone.width, zone.height);
-      ctx.drawImage(fabricImg, zone.left + zone.width / 2 - size / 2, zone.top + zone.height / 2 - size / 2, size, size);
+      ctx.drawImage(image, zone.left + (zone.width - width) / 2, zone.top + (zone.height - height) / 2, width, height);
       ctx.restore();
     }
   } else {
-    // Accent stripe down the outer edge of each leg + waistband bar.
-    ctx.fillStyle = input.accent;
-    for (const leg of legs) {
-      if (!leg) continue;
-      const stripeW = 12;
-      const outerLeft = leg.key.startsWith("left") ? leg.left : leg.left + leg.width - stripeW;
-      ctx.globalAlpha = 0.9;
-      ctx.fillRect(outerLeft, leg.top, stripeW, leg.height);
-      ctx.globalAlpha = 0.5;
-      ctx.fillRect(leg.left, leg.top, leg.width, 8);
-      ctx.globalAlpha = 1;
+    // Keep the legacy fabric path for saved designs that predate per-zone art.
+    const fabricImg = input.fabricUrl ? await loadImage(input.fabricUrl) : null;
+    if (fabricImg) {
+      for (const zone of Object.values(zones)) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(zone.left, zone.top, zone.width, zone.height);
+        ctx.clip();
+        const size = Math.max(zone.width, zone.height);
+        ctx.drawImage(fabricImg, zone.left + zone.width / 2 - size / 2, zone.top + zone.height / 2 - size / 2, size, size);
+        ctx.restore();
+      }
+    } else {
+      // Accent stripe down the outer edge of each leg + waistband bar.
+      ctx.fillStyle = input.accent;
+      for (const leg of legs) {
+        if (!leg) continue;
+        const stripeW = 12;
+        const outerLeft = leg.key.startsWith("left") ? leg.left : leg.left + leg.width - stripeW;
+        ctx.globalAlpha = 0.9;
+        ctx.fillRect(outerLeft, leg.top, stripeW, leg.height);
+        ctx.globalAlpha = 0.5;
+        ctx.fillRect(leg.left, leg.top, leg.width, 8);
+        ctx.globalAlpha = 1;
+      }
     }
   }
 
   // Small motif on the right leg front, if we have one.
-  if (input.motifUrl) {
+  if (input.motifUrl && (!input.panels || Object.keys(input.panels).length === 0)) {
     const img = await loadImage(input.motifUrl);
     const leg = zones.right_leg_front;
     if (img && leg) {
