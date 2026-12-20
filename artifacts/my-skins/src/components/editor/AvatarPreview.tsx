@@ -11,6 +11,7 @@ import type { AvatarCosmeticSlot, AvatarState } from "@/lib/editor/design-state"
 import { defaultAvatarState } from "@/lib/editor/design-state";
 import { getAvatarAssetById, getAvatarBaseModel, type AvatarRenderPart } from "@/lib/editor/assets";
 import { getSlotFit, resolveSlotPosition } from "@/lib/editor/avatar-slots";
+import { TEMPLATE_ZONES } from "@/lib/editor/templates";
 import type { PreviewSceneSpec } from "@/lib/ai/universal-outfit";
 import { disposeConstruction, materializeConstruction, repairRenderedConstruction, type RenderedGeometryVerificationReport } from "@/lib/ai/rendered-construction";
 
@@ -28,6 +29,7 @@ export type GarmentConfig = {
 
 type AvatarPreviewProps = {
   textureUrl?: string;
+  pantsTextureUrl?: string;
   className?: string;
   avatarType?: string;
   bodyType?: string;
@@ -61,7 +63,11 @@ type AvatarPreviewProps = {
 };
 
 type Zone = { left: number; top: number; width: number; height: number };
-type ClothingMaps = { shirtFront: ThreeTexture; shirtBack: ThreeTexture; shirtSide: ThreeTexture; pantsFront: ThreeTexture; pantsBack: ThreeTexture; pantsSide: ThreeTexture };
+type ClothingMaps = {
+  shirtFront: ThreeTexture; shirtBack: ThreeTexture; shirtSide: ThreeTexture;
+  pantsFront: ThreeTexture; pantsBack: ThreeTexture; pantsSide: ThreeTexture;
+  pantsLeftFront: ThreeTexture; pantsRightFront: ThreeTexture; pantsLeftBack: ThreeTexture; pantsRightBack: ThreeTexture;
+};
 type FaceMaps = { front: ThreeTexture; back: ThreeTexture; side: ThreeTexture };
 
 const SHIRT_FRONT: Zone = { left: 196, top: 118, width: 128, height: 128 };
@@ -118,33 +124,51 @@ function buildFallbackAtlas() {
   return canvas;
 }
 
-function useClothingMaps(textureUrl?: string) {
+function useClothingMaps(textureUrl?: string, pantsTextureUrl?: string) {
   const [maps, setMaps] = useState<ClothingMaps | null>(null);
   useEffect(() => {
     let alive = true;
-    const source = textureUrl ? new Image() : null;
-    const applyMaps = (base: CanvasImageSource) => {
+    const shirtSource = textureUrl ? new Image() : null;
+    const pantsSource = pantsTextureUrl ? new Image() : null;
+    let shirtBase: CanvasImageSource = buildFallbackAtlas();
+    let pantsBase: CanvasImageSource = shirtBase;
+    let shirtLoaded = !shirtSource;
+    let pantsLoaded = !pantsSource;
+    const applyMaps = () => {
+      if (!shirtLoaded || !pantsLoaded) return;
       if (!alive) return;
       setMaps((prev) => {
         prev?.shirtFront.dispose(); prev?.shirtBack.dispose(); prev?.shirtSide.dispose(); prev?.pantsFront.dispose(); prev?.pantsBack.dispose(); prev?.pantsSide.dispose();
+        prev?.pantsLeftFront.dispose(); prev?.pantsRightFront.dispose(); prev?.pantsLeftBack.dispose(); prev?.pantsRightBack.dispose();
         return {
-          shirtFront: makeTextureFromZone(base, SHIRT_FRONT, "#475569"),
-          shirtBack: makeTextureFromZone(base, SHIRT_BACK, "#475569"),
-          shirtSide: makeTextureFromZone(base, SHIRT_SIDE, "#475569"),
-          pantsFront: makeTextureFromZone(base, PANTS_FRONT, "#334155"),
-          pantsBack: makeTextureFromZone(base, PANTS_BACK, "#334155"),
-          pantsSide: makeTextureFromZone(base, PANTS_SIDE, "#334155"),
+          shirtFront: makeTextureFromZone(shirtBase, SHIRT_FRONT, "#475569"),
+          shirtBack: makeTextureFromZone(shirtBase, SHIRT_BACK, "#475569"),
+          shirtSide: makeTextureFromZone(shirtBase, SHIRT_SIDE, "#475569"),
+          pantsFront: makeTextureFromZone(pantsBase, PANTS_FRONT, "#334155"),
+          pantsBack: makeTextureFromZone(pantsBase, PANTS_BACK, "#334155"),
+          pantsSide: makeTextureFromZone(pantsBase, PANTS_SIDE, "#334155"),
+          pantsLeftFront: makeTextureFromZone(pantsBase, TEMPLATE_ZONES.pants.left_leg_front, "#334155"),
+          pantsRightFront: makeTextureFromZone(pantsBase, TEMPLATE_ZONES.pants.right_leg_front, "#334155"),
+          pantsLeftBack: makeTextureFromZone(pantsBase, TEMPLATE_ZONES.pants.left_leg_back, "#334155"),
+          pantsRightBack: makeTextureFromZone(pantsBase, TEMPLATE_ZONES.pants.right_leg_back, "#334155"),
         };
       });
     };
-    if (source) {
-      source.crossOrigin = "anonymous";
-      source.onload = () => applyMaps(source);
-      source.onerror = () => applyMaps(buildFallbackAtlas());
-      source.src = textureUrl ?? "";
-    } else applyMaps(buildFallbackAtlas());
+    if (shirtSource) {
+      shirtSource.crossOrigin = "anonymous";
+      shirtSource.onload = () => { shirtBase = shirtSource; shirtLoaded = true; if (!pantsSource) pantsBase = shirtBase; applyMaps(); };
+      shirtSource.onerror = () => { shirtLoaded = true; applyMaps(); };
+      shirtSource.src = textureUrl ?? "";
+    }
+    if (pantsSource) {
+      pantsSource.crossOrigin = "anonymous";
+      pantsSource.onload = () => { pantsBase = pantsSource; pantsLoaded = true; applyMaps(); };
+      pantsSource.onerror = () => { pantsLoaded = true; applyMaps(); };
+      pantsSource.src = pantsTextureUrl ?? "";
+    }
+    applyMaps();
     return () => { alive = false; };
-  }, [textureUrl]);
+  }, [pantsTextureUrl, textureUrl]);
   return maps;
 }
 
@@ -964,8 +988,6 @@ function RobloxAvatar({ maps, view, itemType, avatar, mode, garment, customParts
   // Show the full outfit: shirt zones on the torso/arms and pants zones on the legs.
   void itemType;
   const shirtMaps: FaceMaps = { front: maps.shirtFront, back: maps.shirtBack, side: maps.shirtSide };
-  // Leg sides sample the front zone: the side zone (x=44) is unpainted in the shirt-template atlas.
-  const pantsMaps: FaceMaps = { front: maps.pantsFront, back: maps.pantsBack, side: maps.pantsFront };
   const baseModel = getAvatarBaseModel(avatar.modelVariant);
   const presetScale = avatar.scalePreset === "slender" ? [0.94, 1.05, 0.92] : avatar.scalePreset === "stocky" ? [1.1, 0.98, 1.1] : [1, 1, 1];
   const poseRotY = avatar.pose === "hero" ? 0.15 : avatar.pose === "walk" ? 0.06 : 0;
@@ -982,13 +1004,22 @@ function RobloxAvatar({ maps, view, itemType, avatar, mode, garment, customParts
       baseModel.proportions.z * presetScale[2],
     ]}>
       <group rotation-y={poseRotY}>
-        {baseModel.bodyParts.map((part) => (
-          <group key={part.id} position={part.position} scale={partScaleForId(part.id)}>
-            <BodyPart material={part.material} args={part.args} position={[0, 0, 0]} radius={part.radius} smoothness={part.smoothness} maps={{ shirt: shirtMaps, pants: pantsMaps }} skinTone={avatar.skinTone} />
-            <GarmentOverlay partId={part.id} args={part.args} maps={{ shirt: shirtMaps, pants: pantsMaps }} garment={garment} baseModelId={baseModel.id} skinTone={avatar.skinTone} />
-            <CustomPartsOverlay partId={part.id} args={part.args} customParts={customParts} baseModelId={baseModel.id} />
-          </group>
-        ))}
+        {baseModel.bodyParts.map((part) => {
+          const leftLeg = part.id.toLowerCase().startsWith("leftleg");
+          const pantsMaps: FaceMaps = {
+            front: leftLeg ? maps.pantsLeftFront : maps.pantsRightFront,
+            back: leftLeg ? maps.pantsLeftBack : maps.pantsRightBack,
+            side: maps.pantsSide,
+          };
+          const partMaps = { shirt: shirtMaps, pants: pantsMaps };
+          return (
+            <group key={part.id} position={part.position} scale={partScaleForId(part.id)}>
+              <BodyPart material={part.material} args={part.args} position={[0, 0, 0]} radius={part.radius} smoothness={part.smoothness} maps={partMaps} skinTone={avatar.skinTone} />
+              <GarmentOverlay partId={part.id} args={part.args} maps={partMaps} garment={garment} baseModelId={baseModel.id} skinTone={avatar.skinTone} />
+              <CustomPartsOverlay partId={part.id} args={part.args} customParts={customParts} baseModelId={baseModel.id} />
+            </group>
+          );
+        })}
       </group>
       {(["face", "hair", "hat", "neck", "leftShoulder", "rightShoulder", "back", "leftFootwear", "rightFootwear", "aura"] as AvatarCosmeticSlot[])
         .filter((slot) => !(garment?.shoes && (slot === "leftFootwear" || slot === "rightFootwear")))
@@ -1224,13 +1255,13 @@ function PreviewFallback({ textureUrl }: { textureUrl?: string }) {
   );
 }
 
-export function AvatarPreview({ textureUrl, className, avatarType = "neutral", view: controlledView, onViewChange, itemType = "shirt", dimension, previewMode, studioMode = false, animated = false, avatarState, garment, customParts, exportRef, visualEvidenceRef, previewScene, onGeometryVerification }: AvatarPreviewProps) {
+export function AvatarPreview({ textureUrl, pantsTextureUrl, className, avatarType = "neutral", view: controlledView, onViewChange, itemType = "shirt", dimension, previewMode, studioMode = false, animated = false, avatarState, garment, customParts, exportRef, visualEvidenceRef, previewScene, onGeometryVerification }: AvatarPreviewProps) {
   const resolvedMode: PreviewMode = previewMode ?? (dimension === "3d" ? "avatar" : "clothing");
   const [internalView, setInternalView] = useState<"front" | "back">("front");
   const [zoom, setZoom] = useState(resolvedMode === "clothing" ? 3.6 : 4.9);
   const [rotation, setRotation] = useState(0);
   const previewRootRef = useRef<HTMLDivElement | null>(null);
-  const maps = useClothingMaps(textureUrl);
+  const maps = useClothingMaps(textureUrl, pantsTextureUrl);
   const effectiveAvatar = useMemo(() => ({ ...defaultAvatarState(), ...avatarState, slots: { ...defaultAvatarState().slots, ...(avatarState?.slots ?? {}) } }), [avatarState]);
   const view = controlledView ?? internalView;
   const setView = (next: "front" | "back") => { if (!controlledView) setInternalView(next); onViewChange?.(next); };

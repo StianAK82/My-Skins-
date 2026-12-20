@@ -166,6 +166,14 @@ function fitSourceIntoBox(sourceSize: { width: number; height: number } | null, 
   return { width: box.height * sourceRatio, height: box.height };
 }
 
+function fitSourceCover(sourceSize: { width: number; height: number } | null, box: { width: number; height: number }) {
+  if (!sourceSize) return box;
+  const sourceRatio = sourceSize.width / sourceSize.height;
+  const boxRatio = box.width / box.height;
+  if (sourceRatio > boxRatio) return { width: box.height * sourceRatio, height: box.height };
+  return { width: box.width, height: box.width / sourceRatio };
+}
+
 function drawFallbackAssetShape(ctx: CanvasRenderingContext2D, layer: DesignLayer, width: number, height: number) {
   const tint = layer.color ?? "#e2e8f0";
   const category = layer.assetCategory ?? "graphic";
@@ -261,8 +269,10 @@ function drawOverlayLayer(ctx: CanvasRenderingContext2D, state: DesignState, lay
 
   const source = getOverlayImage(layer, options);
   const sourceRequested = Boolean(getOverlaySource(layer));
-  const baseSize = getOverlaySize(zone, layer);
-  const { width, height } = fitSourceIntoBox(getSourceSize(source), baseSize);
+  const garmentPanel = layer.assetCategory === "garment-panel";
+  const baseSize = garmentPanel ? { width: zone.width, height: zone.height } : getOverlaySize(zone, layer);
+  const fitSource = garmentPanel ? fitSourceCover : fitSourceIntoBox;
+  const { width, height } = fitSource(getSourceSize(source), baseSize);
 
   withZoneTransform(ctx, zone, layer, () => {
     if (source) {
@@ -286,10 +296,10 @@ export function preloadOverlayImages(state: DesignState) {
   return Promise.all(imageLayers.map((src) => {
     const cached = overlayImageCache.get(src);
     if (cached?.status === "loaded") return Promise.resolve();
-    if (cached?.status === "error") return Promise.resolve();
-    return new Promise<void>((resolve) => {
+    if (cached?.status === "error") return Promise.reject(new Error("Unable to load a design image required for export"));
+    return new Promise<void>((resolve, reject) => {
       if (typeof Image === "undefined") {
-        resolve();
+        reject(new Error("Image loading is unavailable in this environment"));
         return;
       }
       const image = new Image();
@@ -301,7 +311,7 @@ export function preloadOverlayImages(state: DesignState) {
       };
       image.onerror = () => {
         overlayImageCache.set(src, { status: "error", image: null });
-        resolve();
+        reject(new Error("Unable to load a design image required for export"));
       };
       image.src = src;
     });

@@ -109,6 +109,47 @@ async function apiPost<T>(path: string, body?: unknown): Promise<{ status: numbe
   return { status: res.status, data };
 }
 
+const TOP_ARTWORK_ZONES = ["front", "back", "left_sleeve", "right_sleeve"] as const;
+const BOTTOM_ARTWORK_ZONES = ["left_leg_front", "right_leg_front", "left_leg_back", "right_leg_back"] as const;
+type GarmentArtworkZone = (typeof TOP_ARTWORK_ZONES)[number] | (typeof BOTTOM_ARTWORK_ZONES)[number];
+type SelectedArtworkDirection = NonNullable<UniversalOutfitSpec["creativeDirection"]>["selected"];
+
+function buildGarmentArtworkBrief(prompt: string, description: string, direction?: SelectedArtworkDirection) {
+  return [
+    `User request: ${prompt}`,
+    `Garment: ${description}`,
+    ...(direction ? [
+      `Selected concept: ${direction.title}. ${direction.story}`,
+      `Silhouette: ${direction.silhouette.primaryShape}; ${direction.silhouette.largeForms.join(", ")}`,
+      `Hero element: ${direction.heroElement.name} — ${direction.heroElement.description}`,
+      `Palette: ${direction.palette.join(", ")}. Materials: ${direction.materials.join(", ")}`,
+      `Garment details: ${direction.garmentDirection.join("; ")}. Surface details: ${direction.textureDirection.join("; ")}`,
+    ] : []),
+  ].join("\n").slice(0, 1_100);
+}
+
+async function requestGarmentPanels(
+  generationId: string,
+  brief: string,
+  zones: readonly GarmentArtworkZone[],
+  repairInstructions?: Partial<Record<GarmentArtworkZone, string>>,
+): Promise<Partial<Record<GarmentArtworkZone, string>>> {
+  const panels: Array<[GarmentArtworkZone, string]> = [];
+  for (const zone of zones) {
+    const response = await apiPost<{ imageUrl?: string }>("/ai/hero-image", {
+      generationId,
+      prompt: brief,
+      kind: "garment-zone",
+      zone,
+      ...(repairInstructions?.[zone] ? { repairInstruction: repairInstructions[zone] } : {}),
+    });
+    if (response.status !== 200 || !response.data.imageUrl)
+      throw new Error(`AI artwork generation failed for ${zone}`);
+    panels.push([zone, response.data.imageUrl]);
+  }
+  return Object.fromEntries(panels);
+}
+
 async function promotionRequestKey(code: string): Promise<string> {
   const normalized = code.trim().normalize("NFKC").toUpperCase();
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(normalized));
@@ -181,6 +222,13 @@ type UndoSnapshot = {
   outfitItems: { uploadable: string[]; previewOnly: string[]; unsupported: string[]; changed?: string[] } | null;
   outfitRefValue: { pantsBase: string; pantsAccent: string; heroUrl?: string; fabricUrl?: string } | null;
 };
+
+function classicShirtExportState(state: ReturnType<typeof useDesignStore.getState>["state"]) {
+  return {
+    ...state,
+    layers: state.layers.filter((layer) => !layer.name.startsWith("AI-bukse-")),
+  };
+}
 
 const UNDO_STACK_LIMIT = 10;
 
@@ -316,6 +364,7 @@ export default function Create() {
   const glbExportRef = useRef<(() => Promise<Blob>) | null>(null);
   const visualEvidenceRef = useRef<VisualEvidenceCapture | null>(null);
   const reviewedGenerationRef = useRef<string | null>(null);
+  const visualReviewAttemptRef = useRef<{ generationId: string; attempt: number } | null>(null);
   const [glbBusy, setGlbBusy] = useState(false);
   const [show3dGuide, setShow3dGuide] = useState(false);
   const [lang, setLang] = useState<Lang>(() => detectLang());
@@ -328,10 +377,12 @@ export default function Create() {
     saveLang(next);
   };
   const [previewTexture, setPreviewTexture] = useState<string>("");
+  const [pantsPreviewTexture, setPantsPreviewTexture] = useState<string>("");
   const [prompt, setPrompt] = useState("");
   const [aiError, setAiError] = useState<string>("");
   const [aiLoading, setAiLoading] = useState(false);
   const [canonicalSpec, setCanonicalSpec] = useState<UniversalOutfitSpec | null>(null);
+  const [artworkReadyGenerationId, setArtworkReadyGenerationId] = useState<string | null>(null);
   const [geometryState, setGeometryState] = useState<"compiling_geometry"|"verifying_geometry"|"geometry_accepted"|"geometry_limited"|"geometry_rejected">("compiling_geometry");
   const activePreviewScene = useMemo(() => canonicalSpec ? toPreviewSceneSpec(canonicalSpec) : null, [canonicalSpec]);
   const [lifecycle, setLifecycle] = useState<CanonicalLifecycle>("idle");
@@ -347,33 +398,106 @@ export default function Create() {
   const activeGenerationIdRef = useRef<string | null>(null);
   const [imageRenderNonce, setImageRenderNonce] = useState(0);
   const [robloxMe, setRobloxMe] = useState<RobloxMe | null>(null);
+  const { state, setAiPlanPreview, setAiAvatarPreview, deleteLayer, addLayer, applyAiPlan, setPaintSwatch, setAvatarSlot, loadSnapshot } = useDesignStore();
+  const pantsPanelCandidate = useMemo(() => {
+    const panels: Partial<Record<GarmentArtworkZone, string>> = {};
+    for (const layer of state.layers) {
+      const zone = BOTTOM_ARTWORK_ZONES.find((candidate) => candidate === layer.zone);
+      if (zone && layer.name === `AI-bukse-${zone}` && layer.image) panels[zone] = layer.image;
+    }
+    return panels;
+  }, [state.layers]);
+  const pantsPanelsRef = useRef(pantsPanelCandidate);
+  const pantsPanels = useMemo(() => {
+    const previous = pantsPanelsRef.current;
+    if (BOTTOM_ARTWORK_ZONES.every((zone) => previous[zone] === pantsPanelCandidate[zone])) return previous;
+    pantsPanelsRef.current = pantsPanelCandidate;
+    return pantsPanelCandidate;
+  }, [pantsPanelCandidate]);
+  const pantsBaseColor = state.layers.find((layer) => layer.name === "Bukse")?.color ?? state.baseColor ?? "#1e293b";
+  const [renderedDesignState, setRenderedDesignState] = useState<typeof state | null>(null);
   useEffect(() => {
-    if (!canonicalSpec || geometryState !== "geometry_accepted" || !previewTexture || reviewedGenerationRef.current === canonicalSpec.generationId) return;
+    const hasPantsPanels = BOTTOM_ARTWORK_ZONES.every((zone) => pantsPanels[zone]);
+    if (!canonicalSpec || artworkReadyGenerationId !== canonicalSpec.generationId || geometryState !== "geometry_accepted" || !previewTexture || renderedDesignState !== state || (hasPantsPanels && !pantsPreviewTexture) || reviewedGenerationRef.current === canonicalSpec.generationId) return;
+    const previousAttempt = visualReviewAttemptRef.current;
+    const attempt = previousAttempt?.generationId === canonicalSpec.generationId ? previousAttempt.attempt + 1 : 1;
+    if (attempt > 2) return;
     const capture = visualEvidenceRef.current;
     if (!capture) return;
-    reviewedGenerationRef.current = canonicalSpec.generationId;
+    visualReviewAttemptRef.current = { generationId: canonicalSpec.generationId, attempt };
     let cancelled = false;
     void (async () => {
       setLifecycle("rendering");
       try {
         const views = await capture();
         if (views.length !== 5) throw new Error("Incomplete five-view evidence");
-        const response = await apiPost<{ status: "READY"|"NEEDS_REPAIR"|"UNSUPPORTED"|"MANUAL_REVIEW"; defects: string[] }>("/ai/visual-review", {
-          generationId: canonicalSpec.generationId, attempt: 1, prompt: canonicalSpec.normalizedUserIntent,
+        const designState = useDesignStore.getState().state;
+        await preloadOverlayImages(designState);
+        const exportCanvas = document.createElement("canvas");
+        const exportPng = renderDesignToCanvas(classicShirtExportState(designState), exportCanvas, { target: "export" });
+        const classicExportValid = exportPng.startsWith("data:image/png") && exportCanvas.width === 585 && exportCanvas.height === 559;
+        const response = await apiPost<{ status: "READY"|"NEEDS_REPAIR"|"UNSUPPORTED"|"MANUAL_REVIEW"; defects: string[]; repairs?: Array<{ operation: string; targetZone?: GarmentArtworkZone; targetGroup: string; instruction: string; issue: string }> }>("/ai/visual-review", {
+          generationId: canonicalSpec.generationId, attempt, prompt: canonicalSpec.normalizedUserIntent,
           outfitSummary: canonicalSpec.items.map(item => `${item.id}:${item.kind}`).join(", "), itemIds: canonicalSpec.items.map(item => item.id),
-          classicExportValid: /^data:image\/png/.test(previewTexture), views,
+          classicExportValid, views,
         });
         if (cancelled) return;
         if (response.status !== 200) throw new Error("Visual review unavailable");
+        if (response.data.status === "NEEDS_REPAIR" && attempt === 1 && response.data.repairs?.length) {
+          const currentLayers = useDesignStore.getState().state.layers;
+          const repairs = response.data.repairs.map((repair) => ({
+            ...repair,
+            layer: repair.targetZone
+              ? currentLayers.find((layer) => layer.zone === repair.targetZone && layer.assetCategory === "garment-panel")
+              : undefined,
+          }));
+          const textureRepairs = repairs.filter((repair) => repair.operation === "regenerate_texture");
+          if (textureRepairs.length > 0 && textureRepairs.every((repair) => repair.layer && repair.targetZone)) {
+            const byZone = new Map<GarmentArtworkZone, typeof textureRepairs[number]>();
+            for (const repair of textureRepairs) {
+              if (!repair.targetZone || !repair.layer) throw new Error("AI repair did not identify an existing garment panel");
+              const zone = repair.targetZone;
+              const previous = byZone.get(zone);
+              byZone.set(zone, previous ? { ...repair, instruction: `${previous.instruction}; ${repair.instruction}` } : repair);
+            }
+            const repairBrief = buildGarmentArtworkBrief(canonicalSpec.normalizedUserIntent, "the current generated Roblox clothing", canonicalSpec.creativeDirection?.selected);
+            const repairInstructions: Partial<Record<GarmentArtworkZone, string>> = {};
+            for (const [zone, repair] of byZone)
+              repairInstructions[zone] = `${repair.issue}: ${repair.instruction}`.slice(0, 300);
+            const repairedPanels = await requestGarmentPanels(
+              canonicalSpec.generationId,
+              repairBrief,
+              [...byZone.keys()],
+              repairInstructions,
+            );
+            if (cancelled) return;
+            for (const [zone, repair] of byZone) {
+              const image = repairedPanels[zone];
+              if (!image) throw new Error(`AI repair returned no artwork for ${zone}`);
+              if (!repair.layer) throw new Error(`No current artwork layer exists for ${zone}`);
+              useDesignStore.getState().patchLayer(repair.layer.id, { image });
+            }
+            setLifecycle("repairing");
+            return;
+          }
+        }
+        reviewedGenerationRef.current = canonicalSpec.generationId;
         if (response.data.status === "READY") setLifecycle("complete");
         else if (response.data.status === "UNSUPPORTED") setLifecycle("unsupported");
         else setLifecycle("external_verification_required");
         if (response.data.defects?.length) setAiError(response.data.defects.join(" · "));
         void apiGet<GenerationEntitlementSummary>("/entitlements/generation-summary").then(setGenerationCredits).catch(() => undefined);
-      } catch { if (!cancelled) setLifecycle("external_verification_required"); void apiGet<GenerationEntitlementSummary>("/entitlements/generation-summary").then(setGenerationCredits).catch(() => undefined); }
+      } catch {
+        if (!cancelled) {
+          reviewedGenerationRef.current = canonicalSpec.generationId;
+          setLifecycle("external_verification_required");
+          setAiError(tRef.current.errGeneric);
+        }
+        void apiGet<GenerationEntitlementSummary>("/entitlements/generation-summary").then(setGenerationCredits).catch(() => undefined);
+      }
     })();
     return () => { cancelled = true; };
-  }, [canonicalSpec, geometryState, previewTexture]);
+  }, [artworkReadyGenerationId, canonicalSpec, geometryState, pantsPanels, pantsPreviewTexture, previewTexture, renderedDesignState, state]);
   // Files the user has already paid a credit for – kept around so a blocked
   // popup/download or a failed direct upload can always be retried for free.
   const [readyFiles, setReadyFiles] = useState<OutfitFiles | null>(null);
@@ -395,8 +519,6 @@ export default function Create() {
   // When the AI proposes several headcovers, the child picks which one is shown
   // (null = first, HEADCOVER_NONE = hide all of them).
   const [selectedHeadcover, setSelectedHeadcover] = useState<string | null>(null);
-
-  const { state, setAiPlanPreview, setAiAvatarPreview, deleteLayer, addLayer, applyAiPlan, setPaintSwatch, setAvatarSlot, loadSnapshot } = useDesignStore();
 
   // The renderer only shows one headcover at a time; when the AI proposes several,
   // the child picks which one via chips. We filter here so the preview updates instantly.
@@ -541,11 +663,34 @@ export default function Create() {
   useEffect(() => {
     if (!offscreenCanvasRef.current) offscreenCanvasRef.current = document.createElement("canvas");
     const offscreen = offscreenCanvasRef.current;
+    const renderState = state;
     const idHandle = window.setTimeout(() => {
-      setPreviewTexture(renderDesignToCanvas(state, offscreen, { onOverlayImageReady: handleOverlayImageReady, scale: 3 }));
+      setPreviewTexture(renderDesignToCanvas(renderState, offscreen, { onOverlayImageReady: handleOverlayImageReady, target: "export", scale: 3 }));
+      setRenderedDesignState(renderState);
     }, 20);
     return () => window.clearTimeout(idHandle);
   }, [handleOverlayImageReady, imageRenderNonce, state]);
+
+  useEffect(() => {
+    const hasAllLegPanels = BOTTOM_ARTWORK_ZONES.every((zone) => pantsPanels[zone]);
+    if (!hasAllLegPanels) {
+      setPantsPreviewTexture("");
+      return;
+    }
+    setPantsPreviewTexture("");
+    let cancelled = false;
+    void renderPantsTexture({ base: pantsBaseColor, accent: state.paintSwatch, panels: pantsPanels })
+      .then((texture) => {
+        if (!cancelled) setPantsPreviewTexture(texture);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setPantsPreviewTexture("");
+          setAiError(tRef.current.errGeneric);
+        }
+      });
+    return () => { cancelled = true; };
+  }, [pantsPanels, pantsBaseColor, state.paintSwatch]);
 
   const generate = async (promptOverride?: string) => {
     const usedPrompt = (promptOverride ?? prompt).trim();
@@ -554,10 +699,14 @@ export default function Create() {
     generateLockRef.current = true;
     setAiLoading(true);
     setLifecycle("generating");
+    setGeometryState("compiling_geometry");
+    setArtworkReadyGenerationId(null);
+    setPantsPreviewTexture("");
     setAiError("");
     setUploadStatus("");
     setAiPhase(t.phaseCreating);
     reviewedGenerationRef.current = null;
+    visualReviewAttemptRef.current = null;
     setOutfitItems(null);
     setUndoStack([]); // a brand-new skin starts a fresh history
     try {
@@ -794,35 +943,39 @@ export default function Create() {
       const wantsMotif = /logo|motiv|trykk|bilde|figur|mønster|print/i.test(pLow) || wantsCosmetics;
       setAiPhase(t.phaseDrawing);
       const skipped = { status: 0, data: {} as { imageUrl?: string } };
-      const [top, bottom, hero] = await Promise.all([
-        wantsTop ? apiPost<{ imageUrl?: string }>("/ai/hero-image", { generationId, prompt: (outfit.topDescription ?? usedPrompt).slice(0, 600), kind: "garment-top" }) : Promise.resolve(skipped),
-        wantsBottom ? apiPost<{ imageUrl?: string }>("/ai/hero-image", { generationId, prompt: (outfit.bottomDescription ?? usedPrompt).slice(0, 600), kind: "garment-bottom" }) : Promise.resolve(skipped),
+      const [topPanels, bottomPanels, hero] = await Promise.all([
+        wantsTop ? requestGarmentPanels(generationId, buildGarmentArtworkBrief(usedPrompt, outfit.topDescription ?? "upper-body garment", spec.creativeDirection?.selected), TOP_ARTWORK_ZONES) : Promise.resolve({} as Partial<Record<GarmentArtworkZone, string>>),
+        wantsBottom ? requestGarmentPanels(generationId, buildGarmentArtworkBrief(usedPrompt, outfit.bottomDescription ?? "lower-body garment", spec.creativeDirection?.selected), BOTTOM_ARTWORK_ZONES) : Promise.resolve({} as Partial<Record<GarmentArtworkZone, string>>),
         wantsMotif ? apiPost<{ imageUrl?: string }>("/ai/hero-image", { generationId, prompt: usedPrompt }) : Promise.resolve(skipped),
       ]);
 
-      const topUrl = top.status === 200 ? top.data.imageUrl : undefined;
-      const bottomUrl = bottom.status === 200 ? bottom.data.imageUrl : undefined;
-      if (topUrl) {
-        // The top garment covers chest, back and both sleeves edge-to-edge.
-        for (const zone of ["front", "back", "left_sleeve", "right_sleeve"]) {
+      const topUrl = topPanels.front;
+      const bottomUrl = bottomPanels.left_leg_front;
+      if (wantsTop) {
+        for (const zone of TOP_ARTWORK_ZONES) {
+          const image = topPanels[zone];
+          if (!image) throw new Error(`AI artwork generation returned no image for ${zone}`);
           addLayer({
-            name: "AI-overdel",
+            name: `AI-overdel-${zone}`,
             type: "imageLayer",
             zone,
-            image: topUrl,
-            transform: { x: 0, y: 0, scale: 1.6, rotation: 0, opacity: 1 },
+            assetCategory: "garment-panel",
+            image,
+            transform: { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 },
           });
         }
       }
-      if (bottomUrl) {
-        // The bottom garment covers all four leg zones edge-to-edge.
-        for (const zone of ["left_leg_front", "right_leg_front", "left_leg_back", "right_leg_back"]) {
+      if (wantsBottom) {
+        for (const zone of BOTTOM_ARTWORK_ZONES) {
+          const image = bottomPanels[zone];
+          if (!image) throw new Error(`AI artwork generation returned no image for ${zone}`);
           addLayer({
-            name: "AI-bukse",
+            name: `AI-bukse-${zone}`,
             type: "imageLayer",
             zone,
-            image: bottomUrl,
-            transform: { x: 0, y: 0, scale: 2.4, rotation: 0, opacity: 1 },
+            assetCategory: "garment-panel",
+            image,
+            transform: { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 },
           });
         }
       }
@@ -838,8 +991,8 @@ export default function Create() {
         });
       } else {
         outfitRef.current = { pantsBase: pantsColors.base, pantsAccent: pantsColors.accent, fabricUrl: bottomUrl };
-        if ((wantsTop && !topUrl) || (wantsBottom && !bottomUrl)) setAiError(t.errMotif);
       }
+      setArtworkReadyGenerationId(spec.generationId);
       if (spec.items.every(item => item.unsupported.state)) setLifecycle("unsupported");
       else if (reviewedGenerationRef.current !== spec.generationId) setLifecycle("external_verification_required");
     } catch (error) {
@@ -875,6 +1028,8 @@ export default function Create() {
     }
     generateLockRef.current = true;
     setAiLoading(true);
+    setGeometryState("compiling_geometry");
+    setArtworkReadyGenerationId(null);
     setAiError("");
     setUploadStatus("");
     setAiPhase(t.phaseRevising);
@@ -913,6 +1068,7 @@ export default function Create() {
       setLifecycle("routing");
       toPreviewSceneSpec(revisedSpec);
       reviewedGenerationRef.current = null;
+      visualReviewAttemptRef.current = null;
       setCanonicalSpec(revisedSpec);
       const response = normalizeAiResponse(res.data);
       const outfit = toAvatarPreviewOutfit(revisedSpec) as OutfitPlan;
@@ -966,36 +1122,37 @@ export default function Create() {
       const layersNow = () => useDesignStore.getState().state.layers;
       if (topChanged || bottomChanged) {
         setAiPhase(t.phaseDrawingNew);
-        const skipped = { status: 0, data: {} as { imageUrl?: string } };
-        const [top, bottom] = await Promise.all([
-          topChanged && outfit.top !== "none" ? apiPost<{ imageUrl?: string }>("/ai/hero-image", { generationId: candidateSpec.generationId, prompt: (outfit.topDescription ?? combinedPrompt).slice(0, 600), kind: "garment-top" }) : Promise.resolve(skipped),
-          bottomChanged && outfit.bottom !== "none" ? apiPost<{ imageUrl?: string }>("/ai/hero-image", { generationId: candidateSpec.generationId, prompt: (outfit.bottomDescription ?? combinedPrompt).slice(0, 600), kind: "garment-bottom" }) : Promise.resolve(skipped),
+        const [topPanels, bottomPanels] = await Promise.all([
+          topChanged && outfit.top !== "none"
+            ? requestGarmentPanels(candidateSpec.generationId, buildGarmentArtworkBrief(combinedPrompt, outfit.topDescription ?? "upper-body garment", candidateSpec.creativeDirection?.selected), TOP_ARTWORK_ZONES)
+            : Promise.resolve({} as Partial<Record<GarmentArtworkZone, string>>),
+          bottomChanged && outfit.bottom !== "none"
+            ? requestGarmentPanels(candidateSpec.generationId, buildGarmentArtworkBrief(combinedPrompt, outfit.bottomDescription ?? "lower-body garment", candidateSpec.creativeDirection?.selected), BOTTOM_ARTWORK_ZONES)
+            : Promise.resolve({} as Partial<Record<GarmentArtworkZone, string>>),
         ]);
         if (topChanged) {
-          for (const layer of layersNow().filter((l) => l.name === "AI-overdel")) deleteLayer(layer.id);
-          const topUrl = top.status === 200 ? top.data.imageUrl : undefined;
-          if (topUrl) {
-            for (const zone of ["front", "back", "left_sleeve", "right_sleeve"]) {
-              addLayer({ name: "AI-overdel", type: "imageLayer", zone, image: topUrl, transform: { x: 0, y: 0, scale: 1.6, rotation: 0, opacity: 1 } });
+          for (const layer of layersNow().filter((l) => l.name === "AI-overdel" || l.name.startsWith("AI-overdel-"))) deleteLayer(layer.id);
+          if (outfit.top !== "none") {
+            for (const zone of TOP_ARTWORK_ZONES) {
+              const image = topPanels[zone];
+              if (!image) throw new Error(`AI artwork generation returned no image for ${zone}`);
+              addLayer({ name: `AI-overdel-${zone}`, type: "imageLayer", zone, assetCategory: "garment-panel", image, transform: { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 } });
             }
-          } else if (outfit.top !== "none") {
-            setAiError(t.errReviseTopDraw);
           }
         }
         if (bottomChanged) {
-          for (const layer of layersNow().filter((l) => l.name === "AI-bukse" || l.name === "Bukse")) deleteLayer(layer.id);
-          const bottomUrl = bottom.status === 200 ? bottom.data.imageUrl : undefined;
+          for (const layer of layersNow().filter((l) => l.name === "AI-bukse" || l.name.startsWith("AI-bukse-") || l.name === "Bukse")) deleteLayer(layer.id);
           if (outfit.bottom !== "none") {
             const pantsColors = pickPantsColors(response.result.colorPalette);
             for (const legZone of ["left_leg_front", "right_leg_front", "left_leg_back", "right_leg_back"]) {
               addLayer({ name: "Bukse", type: "paintLayerSet", zone: legZone, color: pantsColors.base, transform: { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 } });
             }
-            if (bottomUrl) {
-              for (const zone of ["left_leg_front", "right_leg_front", "left_leg_back", "right_leg_back"]) {
-                addLayer({ name: "AI-bukse", type: "imageLayer", zone, image: bottomUrl, transform: { x: 0, y: 0, scale: 2.4, rotation: 0, opacity: 1 } });
-              }
+            for (const zone of BOTTOM_ARTWORK_ZONES) {
+              const image = bottomPanels[zone];
+              if (!image) throw new Error(`AI artwork generation returned no image for ${zone}`);
+              addLayer({ name: `AI-bukse-${zone}`, type: "imageLayer", zone, assetCategory: "garment-panel", image, transform: { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 } });
             }
-            outfitRef.current = { pantsBase: pantsColors.base, pantsAccent: pantsColors.accent, heroUrl: outfitRef.current?.heroUrl, fabricUrl: bottomUrl };
+            outfitRef.current = { pantsBase: pantsColors.base, pantsAccent: pantsColors.accent, heroUrl: outfitRef.current?.heroUrl, fabricUrl: bottomPanels.left_leg_front };
           } else {
             outfitRef.current = outfitRef.current ? { ...outfitRef.current, fabricUrl: undefined } : null;
           }
@@ -1003,6 +1160,7 @@ export default function Create() {
       }
 
       setLastOutfit(outfit);
+      setArtworkReadyGenerationId(revisedSpec.generationId);
       // Keep the child's headcover choice only if that part still exists in the new plan
       // («Ingen» is always kept – the child asked to hide headcovers).
       setSelectedHeadcover((current) =>
@@ -1045,6 +1203,9 @@ export default function Create() {
     setLastOutfit(snapshot.outfit);
     setCanonicalSpec(snapshot.canonicalSpec);
     reviewedGenerationRef.current = null;
+    visualReviewAttemptRef.current = null;
+    setGeometryState("compiling_geometry");
+    setArtworkReadyGenerationId(snapshot.canonicalSpec?.generationId ?? null);
     setLifecycle(snapshot.canonicalSpec ? "external_verification_required" : "idle");
     setSelectedHeadcover(null);
     lastPromptRef.current = snapshot.prompt;
@@ -1061,11 +1222,16 @@ export default function Create() {
     const eligible = new Set(canonicalSpec.items.filter(item => !item.unsupported.state).map(item => item.exportCapability));
     if (!eligible.has("classic_shirt") && !eligible.has("classic_pants")) return null;
     await preloadOverlayImages(state);
-    const shirt = renderDesignToCanvas(state, canvas, { onOverlayImageReady: handleOverlayImageReady, target: "export" });
+    const shirt = renderDesignToCanvas(classicShirtExportState(state), canvas, { onOverlayImageReady: handleOverlayImageReady, target: "export" });
     const outfit = outfitRef.current;
     const pantsBase = outfit?.pantsBase ?? state.baseColor ?? "#1e293b";
     const pantsAccent = outfit?.pantsAccent ?? state.paintSwatch;
-    const pants = await renderPantsTexture({ base: pantsBase, accent: pantsAccent, motifUrl: outfit?.heroUrl, fabricUrl: outfit?.fabricUrl });
+    const pantsPanels: Partial<Record<(typeof BOTTOM_ARTWORK_ZONES)[number], string>> = {};
+    for (const layer of state.layers) {
+      const zone = BOTTOM_ARTWORK_ZONES.find((candidate) => candidate === layer.zone);
+      if (zone && layer.name === `AI-bukse-${zone}` && layer.image) pantsPanels[zone] = layer.image;
+    }
+    const pants = await renderPantsTexture({ base: pantsBase, accent: pantsAccent, motifUrl: outfit?.heroUrl, fabricUrl: outfit?.fabricUrl, panels: pantsPanels });
     const tshirt = outfit?.heroUrl ? await renderTShirtTexture(outfit.heroUrl) : undefined;
     return {
       shirt: eligible.has("classic_shirt") ? shirt : "",
@@ -1212,6 +1378,7 @@ export default function Create() {
           <div className="h-[520px] rounded-2xl border border-slate-800 overflow-hidden">
             <AvatarPreview
               textureUrl={previewTexture}
+              pantsTextureUrl={pantsPreviewTexture}
               previewMode="avatar"
               itemType="shirt"
               avatarState={state.avatar}

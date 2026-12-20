@@ -6,10 +6,14 @@ export const finalVisualStatusSchema = z.enum(["READY", "NEEDS_REPAIR", "UNSUPPO
 export const visualRepairDirectiveSchema = z.object({
   targetItemId: z.string().min(1).max(100),
   targetGroup: z.string().min(1).max(100),
+  targetZone: z.enum(["front", "back", "left_sleeve", "right_sleeve", "left_leg_front", "right_leg_front", "left_leg_back", "right_leg_back"]).optional(),
   issue: z.string().min(1).max(240),
   operation: z.enum(["adjust_proportions", "adjust_placement", "adjust_material", "repair_construction", "repair_clipping", "regenerate_texture"]),
   instruction: z.string().min(1).max(300),
   severity: z.enum(["critical", "major", "minor"]),
+}).superRefine((repair, ctx) => {
+  if (repair.operation === "regenerate_texture" && !repair.targetZone)
+    ctx.addIssue({ code: "custom", path: ["targetZone"], message: "Texture repairs must identify a Roblox UV region" });
 });
 
 export const visualDesignReviewSchema = z.object({
@@ -49,6 +53,7 @@ export function buildVisualReviewPrompt(input: VisualReviewRequest): string {
     `Classic export preflight valid: ${input.classicExportValid}`,
     "Check: selected concept visible; hero element visible; silhouette matches; materials readable; front/back coherent; no critical clipping; no requested item missing; protected inspiration remains original; Classic export valid.",
     "Every repair must name one supplied stable item ID and the smallest affected existing group. Preserve the concept and unrelated groups.",
+    "For a localized fabric/artwork defect, use operation regenerate_texture and identify exactly one affected UV targetZone (front, back, left_sleeve, right_sleeve, left_leg_front, right_leg_front, left_leg_back, right_leg_back). Do not request texture regeneration for geometry, fit, or clipping defects.",
     "Return strict JSON only: status (READY, NEEDS_REPAIR, UNSUPPORTED, MANUAL_REVIEW), observations booleans, concrete defects, localized repairs, summary.",
   ].join("\n");
 }
