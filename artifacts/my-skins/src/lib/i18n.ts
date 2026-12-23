@@ -118,6 +118,66 @@ export type Dict = {
   guideNote: string;
   guideClose: string;
   guideDownloadAgain: string;
+  // Product picker, avatar picker, AI design pipeline and PNG export.
+  productsTitle: string;
+  productsHint: string;
+  products: {
+    tshirt: { label: string; hint: string };
+    shirt: { label: string; hint: string };
+    pants: { label: string; hint: string };
+    accessory: { label: string; hint: string };
+    free: { label: string; hint: string };
+    layered3d: { label: string; hint: string };
+  };
+  freeItemLabel: string;
+  freeItemPlaceholder: string;
+  freeItemRequired: string;
+  routes: Record<"template_upper" | "template_lower" | "template_tshirt" | "preview_accessory" | "design_sheet", string>;
+  routeLabels: Record<"classic_shirt" | "classic_pants" | "tshirt_motif" | "avatar_preview" | "design_sheet_3d", string>;
+  designNameLabel: string;
+  itemNameLabel: string;
+  approveHint: string;
+  technicalDesignSheet: string;
+  designSheetManualReview: string;
+  exportGuideDesignTitle: string;
+  exportGuideDesignSteps: string[];
+  exportGuideDesignNote: string;
+  avatarTitle: string;
+  avatarBodyLabel: string;
+  bodyTypes: { blocky: string; slender: string; stocky: string };
+  skinToneLabel: string;
+  conceptsTitle: string;
+  conceptsHint: string;
+  conceptSelected: string;
+  finalistLabel: string;
+  technicalCheckTitle: string;
+  technicalWaiting: string;
+  technicalLines: (checks: { label: string; ok: boolean }[]) => string;
+  technicalTemplate: string;
+  technicalSurfaces: string;
+  technicalNoCopy: string;
+  technicalFormat: string;
+  technicalAccessory: string;
+  visualCheckTitle: string;
+  visualWaiting: string;
+  visualReviewing: string;
+  visualUnavailable: string;
+  finalStatus: Record<"READY" | "NEEDS_REPAIR" | "UNSUPPORTED" | "MANUAL_REVIEW", string>;
+  defectsTitle: string;
+  accessoryPreviewOnly: string;
+  exportBlocked: string;
+  downloadPng: string;
+  previewFileTitle: string;
+  previewFileHint: string;
+  exportGuideTitle: string;
+  exportGuideSteps: string[];
+  exportGuideNote: string;
+  exportGuideClose: string;
+  repairRequestTitle: string;
+  repairRequestPlaceholder: string;
+  repairRequestButton: string;
+  repairRequestWorking: string;
+  repairNoChange: string;
 };
 
 const no: Dict = {
@@ -233,6 +293,92 @@ const no: Dict = {
   guideNote: "Tips: 2D-knappen («Send til Roblox») er fortsatt den enkleste veien – den fungerer uten Studio. 3D-filen kan også åpnes i gratisprogrammer som Blender, eller bare vises frem 😊",
   guideClose: "Lukk",
   guideDownloadAgain: "📥 Last ned 3D-filen på nytt",
+  productsTitle: "Hva vil du lage?",
+  productsHint: "Velg et forslag – eller skriv fritt hva som helst av klær og utstyr.",
+  products: {
+    tshirt: { label: "T-skjorte-motiv", hint: "Ett motiv på en klassisk T-skjorte" },
+    shirt: { label: "Skjorte", hint: "Forslag: klassisk skjorte med forside, bakside og ermer" },
+    pants: { label: "Bukse", hint: "Forslag: klassisk bukse med for- og bakside av begge bein" },
+    accessory: { label: "Tilbehør", hint: "Vises på figuren – kan ikke lastes opp til Roblox ennå" },
+    free: { label: "Noe annet – skriv fritt", hint: "Rustning, kokkehatt, ryggsekk, refleksvest, sko, hansker …" },
+    layered3d: { label: "3D-plagg (kommer senere)", hint: "3D-klær med ekte filer og kontroll kommer senere" },
+  },
+  freeItemLabel: "Hva vil du lage? Skriv det selv:",
+  freeItemPlaceholder: "F.eks. «refleksvest», «ryggsekk», «kokkehatt» eller «arbeidsbukse»",
+  freeItemRequired: "Skriv hva du vil lage først.",
+  routes: {
+    template_upper: "Dette lages på Roblox sin offisielle skjorte-mal. Du kan laste ned PNG-en og laste den opp som «Shirt» på Roblox.",
+    template_lower: "Dette lages på Roblox sin offisielle bukse-mal. Du kan laste ned PNG-en og laste den opp som «Pants» på Roblox.",
+    template_tshirt: "Dette lages som ett motiv til en klassisk T-skjorte (512×512). Du kan laste ned PNG-en og laste den opp som «T-Shirt» på Roblox.",
+    preview_accessory: "Tilbehøret vises bare på figuren her. Det kan ikke lastes opp som klassisk plagg ennå, og er ikke en UGC-vare.",
+    design_sheet: "Denne tingen passer ikke i Roblox sine klassiske maler. Du får et realistisk designark (PNG) du kan laste ned. For å få den inn i Roblox må den bygges i Roblox Studio eller lages som 3D/UGC. Det er ikke en klassisk opplasting, og Roblox har ikke godkjent den.",
+  },
+  routeLabels: {
+    classic_shirt: "Eksportvei: klassisk skjorte-mal (Roblox Shirt)",
+    classic_pants: "Eksportvei: klassisk bukse-mal (Roblox Pants)",
+    tshirt_motif: "Eksportvei: T-skjorte-motiv (Roblox T-Shirt)",
+    avatar_preview: "Eksportvei: vises på figuren (kan ikke lastes opp ennå)",
+    design_sheet_3d: "Eksportvei: designark (3D/UGC eller Roblox Studio)",
+  },
+  designNameLabel: "Navn",
+  itemNameLabel: "Gjenstand",
+  approveHint: "Se på navn og bilde før du laster ned. Ingenting publiseres automatisk.",
+  technicalDesignSheet: "Riktig designark (1024×1024 PNG)",
+  designSheetManualReview: "Designarket er klart. En voksen bør se på det før det brukes i Roblox Studio eller til 3D/UGC.",
+  exportGuideDesignTitle: "Slik bruker du designarket (for en voksen)",
+  exportGuideDesignSteps: [
+    "Last ned PNG-filen. Det er den samme filen som vises i forhåndsvisningen.",
+    "Denne tingen passer ikke i Roblox sine klassiske maler (Shirt, Pants eller T-Shirt). Filen er et designark med forsiden og baksiden av tingen.",
+    "For å få tingen inn i Roblox må den bygges som en 3D-modell i Roblox Studio, eller lages som 3D/UGC-tilbehør. Roblox har egne verktøy og regler for dette.",
+    "Test modellen i Studio eller i spillet før dere eventuelt publiserer eller selger. Roblox bestemmer selv hva som kan publiseres.",
+  ],
+  exportGuideDesignNote: "My Skins er ikke Roblox. Designarket er ikke en klassisk mal og er ikke godkjent av Roblox. Vi kan ikke love at Roblox godtar eller selger tingen.",
+  avatarTitle: "Velg figur",
+  avatarBodyLabel: "Kroppstype",
+  bodyTypes: { blocky: "Blokket", slender: "Slank", stocky: "Kraftig" },
+  skinToneLabel: "Hudfarge",
+  conceptsTitle: "Konsepter AI-en lagde først",
+  conceptsHint: "AI-en lager flere tydelige idéer, og en egen vurderer velger og forbedrer den beste.",
+  conceptSelected: "⭐ Valgt konsept",
+  finalistLabel: "Finalist",
+  technicalCheckTitle: "🔧 Teknisk kontroll",
+  technicalWaiting: "Venter på at plagget skal bli ferdig …",
+  technicalLines: (checks) => checks.map((check) => `${check.ok ? "✅" : "❌"} ${check.label}`).join(" · "),
+  technicalTemplate: "Riktig mal og størrelse (585×559 for skjorte/bukse, 512×512 for T-skjorte-motiv)",
+  technicalSurfaces: "Hver flate er tegnet av AI-en for seg",
+  technicalNoCopy: "Ingen flate er kopiert fra en annen",
+  technicalFormat: "Riktig PNG-fil for Roblox",
+  technicalAccessory: "Tilbehør kan ikke eksporteres ennå",
+  visualCheckTitle: "👀 Visuell kontroll",
+  visualWaiting: "Venter på at figuren skal bli klar …",
+  visualReviewing: "AI-en ser på fem bilder av figuren og leter etter feil …",
+  visualUnavailable: "Den visuelle kontrollen kunne ikke kjøres nå. En voksen må se over plagget.",
+  finalStatus: {
+    READY: "Klar til eksport",
+    NEEDS_REPAIR: "Trenger reparasjon",
+    UNSUPPORTED: "Ikke støttet",
+    MANUAL_REVIEW: "Manuell kontroll nødvendig",
+  },
+  defectsTitle: "Hva AI-en fant:",
+  accessoryPreviewOnly: "Tilbehøret vises bare på figuren her. Det kan ikke eksporteres til Roblox ennå – og er ikke en UGC-vare.",
+  exportBlocked: "Eksport er sperret til plagget er visuelt godkjent og teknisk i orden.",
+  downloadPng: "📥 Last ned PNG",
+  previewFileTitle: "Samme fil som du laster ned",
+  previewFileHint: "Bildet over er den nøyaktige PNG-filen som lagres på datamaskinen din.",
+  exportGuideTitle: "Slik laster du opp på Roblox (for en voksen)",
+  exportGuideSteps: [
+    "Last ned PNG-filen. Det er den samme filen som vises i forhåndsvisningen.",
+    "Logg inn på create.roblox.com og gå til Avatar Items → Classics. Velg Shirt, Pants eller T-Shirt etter det du lagde.",
+    "Last opp PNG-filen. Roblox tar en opplastingsavgift i Robux og vurderer plagget før det kan brukes.",
+    "Test plagget i Roblox Studio eller i spillet før dere eventuelt selger det. Roblox bestemmer selv om plagget godkjennes.",
+  ],
+  exportGuideNote: "My Skins er ikke Roblox. Vi kan ikke love at Roblox godkjenner plagget eller at det blir solgt.",
+  exportGuideClose: "Lukk",
+  repairRequestTitle: "🪄 Vil du endre noe? Skriv hva du vil ha annerledes.",
+  repairRequestPlaceholder: "F.eks. «gjør hetten grønn» eller «legg til en stor stjerne på ryggen»",
+  repairRequestButton: "Endre",
+  repairRequestWorking: "Endrer bare flatene som må endres …",
+  repairNoChange: "Vi fant ingen flate å endre for det ønsket. Prøv å skrive det på en annen måte.",
 };
 
 const en: Dict = {
@@ -346,6 +492,92 @@ const en: Dict = {
   guideNote: "Tip: the 2D button (“Send to Roblox”) is still the easiest route – it works without Studio. The 3D file can also be opened in free tools like Blender, or just shown off 😊",
   guideClose: "Close",
   guideDownloadAgain: "📥 Download the 3D file again",
+  productsTitle: "What do you want to make?",
+  productsHint: "Pick a suggestion – or write freely what you want, any clothes or gear.",
+  products: {
+    tshirt: { label: "T-shirt motif", hint: "One motif on a classic T-shirt" },
+    shirt: { label: "Shirt", hint: "Suggestion: classic shirt with front, back and sleeves" },
+    pants: { label: "Pants", hint: "Suggestion: classic pants with front and back of both legs" },
+    accessory: { label: "Accessory", hint: "Shown on the avatar – cannot be uploaded to Roblox yet" },
+    free: { label: "Something else – write freely", hint: "Armor, chef hat, backpack, hi-vis vest, shoes, gloves …" },
+    layered3d: { label: "3D clothing (coming later)", hint: "Real 3D garments with file checks are coming later" },
+  },
+  freeItemLabel: "What do you want to make? Write it yourself:",
+  freeItemPlaceholder: "E.g. “hi-vis vest”, “backpack”, “chef hat” or “work trousers”",
+  freeItemRequired: "Write what you want to make first.",
+  routes: {
+    template_upper: "This is made on Roblox's official shirt template. You can download the PNG and upload it as “Shirt” on Roblox.",
+    template_lower: "This is made on Roblox's official pants template. You can download the PNG and upload it as “Pants” on Roblox.",
+    template_tshirt: "This is made as one motif for a classic T-shirt (512×512). You can download the PNG and upload it as “T-Shirt” on Roblox.",
+    preview_accessory: "The accessory is only shown on the avatar here. It cannot be uploaded as a classic item yet, and it is not a UGC item.",
+    design_sheet: "This item does not fit Roblox's classic templates. You get a realistic design sheet (PNG) you can download. To get it into Roblox it must be built in Roblox Studio or made as 3D/UGC. It is not a classic upload, and Roblox has not approved it.",
+  },
+  routeLabels: {
+    classic_shirt: "Export route: classic shirt template (Roblox Shirt)",
+    classic_pants: "Export route: classic pants template (Roblox Pants)",
+    tshirt_motif: "Export route: T-shirt motif (Roblox T-Shirt)",
+    avatar_preview: "Export route: shown on the avatar (cannot be uploaded yet)",
+    design_sheet_3d: "Export route: design sheet (3D/UGC or Roblox Studio)",
+  },
+  designNameLabel: "Name",
+  itemNameLabel: "Item",
+  approveHint: "Look at the name and picture before you download. Nothing is published automatically.",
+  technicalDesignSheet: "Correct design sheet (1024×1024 PNG)",
+  designSheetManualReview: "The design sheet is ready. An adult should look at it before it is used in Roblox Studio or for 3D/UGC.",
+  exportGuideDesignTitle: "How to use the design sheet (for an adult)",
+  exportGuideDesignSteps: [
+    "Download the PNG file. It is the same file shown in the preview.",
+    "This item does not fit Roblox's classic templates (Shirt, Pants or T-Shirt). The file is a design sheet with the front and back of the item.",
+    "To get the item into Roblox it must be built as a 3D model in Roblox Studio, or made as 3D/UGC accessories. Roblox has its own tools and rules for this.",
+    "Test the model in Studio or in a game before publishing or selling it. Roblox decides what may be published.",
+  ],
+  exportGuideDesignNote: "My Skins is not Roblox. The design sheet is not a classic template and is not approved by Roblox. We cannot promise that Roblox accepts or sells the item.",
+  avatarTitle: "Choose avatar",
+  avatarBodyLabel: "Body type",
+  bodyTypes: { blocky: "Blocky", slender: "Slender", stocky: "Stocky" },
+  skinToneLabel: "Skin tone",
+  conceptsTitle: "Concepts the AI made first",
+  conceptsHint: "The AI makes several distinct ideas, and a separate evaluator picks and improves the best one.",
+  conceptSelected: "⭐ Selected concept",
+  finalistLabel: "Finalist",
+  technicalCheckTitle: "🔧 Technical check",
+  technicalWaiting: "Waiting for the garment to finish …",
+  technicalLines: (checks) => checks.map((check) => `${check.ok ? "✅" : "❌"} ${check.label}`).join(" · "),
+  technicalTemplate: "Correct template and size (585×559 for shirt/pants, 512×512 for T-shirt motif)",
+  technicalSurfaces: "Every surface was drawn by the AI on its own",
+  technicalNoCopy: "No surface is copied from another",
+  technicalFormat: "Correct PNG file for Roblox",
+  technicalAccessory: "Accessories cannot be exported yet",
+  visualCheckTitle: "👀 Visual check",
+  visualWaiting: "Waiting for the avatar to be ready …",
+  visualReviewing: "The AI looks at five images of the avatar and searches for defects …",
+  visualUnavailable: "The visual check could not run right now. An adult must look at the garment.",
+  finalStatus: {
+    READY: "Ready to export",
+    NEEDS_REPAIR: "Needs repair",
+    UNSUPPORTED: "Not supported",
+    MANUAL_REVIEW: "Manual review needed",
+  },
+  defectsTitle: "What the AI found:",
+  accessoryPreviewOnly: "The accessory is only shown on the avatar here. It cannot be exported to Roblox yet – and it is not a UGC item.",
+  exportBlocked: "Export is locked until the garment passes the visual and technical checks.",
+  downloadPng: "📥 Download PNG",
+  previewFileTitle: "The same file you download",
+  previewFileHint: "The image above is the exact PNG file saved to your computer.",
+  exportGuideTitle: "How to upload to Roblox (for an adult)",
+  exportGuideSteps: [
+    "Download the PNG file. It is the same file shown in the preview.",
+    "Sign in at create.roblox.com and open Avatar Items → Classics. Pick Shirt, Pants or T-Shirt for what you made.",
+    "Upload the PNG file. Roblox charges an upload fee in Robux and reviews the item before it can be used.",
+    "Test the item in Roblox Studio or in a game before selling it. Roblox decides whether the item is approved.",
+  ],
+  exportGuideNote: "My Skins is not Roblox. We cannot promise that Roblox approves the item or that it sells.",
+  exportGuideClose: "Close",
+  repairRequestTitle: "🪄 Want to change something? Write what you want different.",
+  repairRequestPlaceholder: "E.g. “make the hood green” or “add a big star on the back”",
+  repairRequestButton: "Change",
+  repairRequestWorking: "Changing only the surfaces that need to change …",
+  repairNoChange: "We found no surface to change for that wish. Try writing it a different way.",
   cantStartPayment: "Couldn't start payment. Please try again.",
   genericFail: "Something went wrong. Please try again.",
 };
