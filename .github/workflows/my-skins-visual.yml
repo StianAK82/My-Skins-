@@ -17,8 +17,8 @@ on:
       ]
 jobs:
   visual:
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
     env:
       NODE_OPTIONS: --max-old-space-size=6144
       NPM_CONFIG_REGISTRY: https://registry.npmjs.org
