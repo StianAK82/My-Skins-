@@ -675,8 +675,7 @@ router.post("/ai/repair", async (req, res): Promise<void> => {
       needsManualReview,
     });
   } catch (err) {
-    if (err instanceof ZodError) return schema422(req, res, err);
-    if (err instanceof SyntaxError) return schema422(req, res, err);
+    if (err instanceof z.ZodError || err instanceof SyntaxError) return schema422(req, res, err);
     req.log.error({ err, generationId: parsed.data.generationId }, "ai.repair.failed");
     res.status(502).json({ error: "Repair planning failed" });
   }

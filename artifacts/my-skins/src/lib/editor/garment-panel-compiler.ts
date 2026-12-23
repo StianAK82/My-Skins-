@@ -10,6 +10,7 @@ export type ExportProductKind = "classic_shirt" | "classic_pants" | "tshirt_moti
 export type ShirtPanelZone = "front" | "back" | "left_sleeve" | "right_sleeve";
 export type PantsPanelZone = "left_leg_front" | "right_leg_front" | "left_leg_back" | "right_leg_back";
 export type ProductPanelZone = ShirtPanelZone | PantsPanelZone;
+
 export const SHIRT_PANEL_ZONES: readonly ShirtPanelZone[] = ["front", "back", "left_sleeve", "right_sleeve"];
 export const PANTS_PANEL_ZONES: readonly PantsPanelZone[] = ["left_leg_front", "right_leg_front", "left_leg_back", "right_leg_back"];
 export const TSHIRT_MOTIF_SIZE = 512;

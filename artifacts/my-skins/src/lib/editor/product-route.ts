@@ -1,5 +1,5 @@
 // Deterministic export-route classifier for free-text items.
-// Mirrors artifacts/api-server/src/lib/product-route.ts.
+// Mirrors artifacts/my-skins/src/lib/editor/product-route.ts.
 //
 // The child can write ANY piece of clothing or equipment in free text.
 // Classic shirt/pants/T-shirt templates are used only when the item can
