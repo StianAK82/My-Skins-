@@ -23,6 +23,13 @@ import {
   universalOutfitSpecSchema,
 } from "../../lib/universal-outfit";
 import {
+  blueprintSummary,
+  buildItemBlueprintPrompt,
+  itemBlueprintSchema,
+  type ItemBlueprint,
+} from "../../lib/garment-artwork";
+import { classifyItemRoute } from "../../lib/product-route";
+import {
   buildConceptDivergencePrompt,
   buildConceptSelectionPrompt,
   buildCreativeCarryThroughCorrection,
@@ -111,6 +118,7 @@ export class AiGenerationService {
     input: GenerateInput,
     mode: string,
     creativeDirection?: string,
+    itemContext?: string,
   ): string {
     const placementRule =
       input.itemType === "classic_shirt"
@@ -124,6 +132,16 @@ export class AiGenerationService {
       `style=${input.style ?? "generated-style"}`,
       `theme=${input.theme ?? "generated-theme"}`,
       "target=roblox",
+      ...(input.productKind
+        ? [`productKind=${input.productKind}: the child picked this product. classic_shirt = one upper-body garment (top); classic_pants = one lower-body trouser garment (bottom); tshirt_motif = ONE isolated print motif for a classic T-shirt front (no full outfit needed); accessory = ONE wearable accessory shown on the avatar (hat, wings, backpack, crown...); free_item = ANY clothing or equipment written in free text by the child (armor, wetsuit, chef hat, backpack, shoes, uniform, workwear, hi-vis vest, sportswear, hats, gloves, belts ...).`, `Chosen avatar body type=${input.avatar?.bodyType ?? "standard"}.`]
+        : []),
+      ...(input.itemDescription ? [`itemDescription=${input.itemDescription}`] : []),
+      ...(itemContext
+        ? [
+            "REAL-WORLD ITEM (strict): the child describes their own piece of clothing or equipment in free text. Interpret it in any language (Norwegian, English, other, with typos) and design exactly that real-world item — correct shape and cut, correct materials, seams, pockets, fasteners, buttons, reflective bands and logo placement where they really sit on that kind of item. Never replace the item with a generic motif, generic hoodie or unrelated graphic. The outfit metadata must describe the same item.",
+            itemContext,
+          ]
+        : []),
       ...(creativeDirection ? ["", creativeDirection] : []),
       "",
       "Schema requirements (all fields required):",
@@ -289,7 +307,7 @@ export class AiGenerationService {
     throw lastError ?? new SyntaxError("AI returned non-JSON content");
   }
 
-  private async createCreativeDirection(input: GenerateInput) {
+  private async createCreativeDirection(input: GenerateInput, itemContext?: string) {
     const strategy = chooseCreativeStrategy(input);
     if (!strategy) return null;
     const divergence = conceptDivergenceSchema.parse(
@@ -299,6 +317,7 @@ export class AiGenerationService {
           style: input.style,
           theme: input.theme,
           conceptCount: strategy.conceptCount,
+          itemContext,
         }),
       ),
     );
@@ -312,6 +331,7 @@ export class AiGenerationService {
           prompt: input.prompt,
           concepts: divergence.concepts,
           finalistCount: strategy.finalistCount,
+          itemContext,
         }),
       ),
     );
@@ -340,6 +360,7 @@ export class AiGenerationService {
       audience: divergence.audience,
       strategy,
       conceptsGenerated: divergence.concepts.length,
+      concepts: divergence.concepts,
       finalists: ranked.map(({ concept }) => concept),
       selected: winner.concept,
       builderDirection: buildCreativeDirectionForBuilder(winner.concept),
@@ -373,11 +394,33 @@ export class AiGenerationService {
   }
 
   async generateDesign(userId: string | null, input: GenerateInput, requestedGenerationId?: string) {
+    // Free-text item: classify the honest export route in code and let the AI
+    // understand what the real-world item is before any concept is drawn.
+    const itemRoute = input.itemDescription
+      ? classifyItemRoute({
+          productKind: input.productKind,
+          itemDescription: input.itemDescription,
+          prompt: input.prompt,
+        })
+      : null;
+    let itemBlueprint: ItemBlueprint | null = null;
+    if (itemRoute && input.itemDescription) {
+      itemBlueprint = itemBlueprintSchema.parse(
+        await this.askModel(
+          buildItemBlueprintPrompt({
+            itemDescription: input.itemDescription,
+            prompt: input.prompt,
+            route: itemRoute.route,
+          }),
+        ),
+      );
+    }
+    const itemContext = itemBlueprint ? blueprintSummary(itemBlueprint) : undefined;
     const creative = input.previousOutfit
       ? null
-      : await this.createCreativeDirection(input);
+      : await this.createCreativeDirection(input, itemContext);
     let modelResult = await this.askModel(
-      this.buildPrompt(input, "generate", creative?.builderDirection),
+      this.buildPrompt(input, "generate", creative?.builderDirection, itemContext),
     );
     let creativeCarryThrough = creative
       ? evaluateCreativeCarryThrough(creative.selected, modelResult)
@@ -389,7 +432,7 @@ export class AiGenerationService {
           conceptId: creative.selected.id,
         });
         modelResult = await this.askModel(
-          `${this.buildPrompt(input, "generate", creative.builderDirection)}\n\n${buildCreativeCarryThroughCorrection(creative.selected, creativeCarryThrough!)}`,
+          `${this.buildPrompt(input, "generate", creative.builderDirection, itemContext)}\n\n${buildCreativeCarryThroughCorrection(creative.selected, creativeCarryThrough!)}`,
         );
         creativeCarryThrough = evaluateCreativeCarryThrough(
           creative.selected,
@@ -425,7 +468,7 @@ export class AiGenerationService {
     const outfit = (design as { outfit?: OutfitLike }).outfit;
     if (!input.previousOutfit && isOutfitEmpty(outfit)) {
       console.warn("ai.outfit_empty_retry", { prompt: input.prompt });
-      const correctivePrompt = `${this.buildPrompt(input, "generate", creative?.builderDirection)}\n\nIMPORTANT CORRECTION: your previous answer left the 3D outfit COMPLETELY empty (no top, no bottom, no accessories). That is always wrong — the child asked for a look. If the prompt names any figure, creature, profession or theme, fill outfit.top, outfit.bottom, outfit.shoes and the theme's iconic accessories per the rules above. If it names specific garments, set exactly those. Never return an all-none outfit.`;
+      const correctivePrompt = `${this.buildPrompt(input, "generate", creative?.builderDirection, itemContext)}\n\nIMPORTANT CORRECTION: your previous answer left the 3D outfit COMPLETELY empty (no top, no bottom, no accessories). That is always wrong — the child asked for a look. If the prompt names any figure, creature, profession or theme, fill outfit.top, outfit.bottom, outfit.shoes and the theme's iconic accessories per the rules above. If it names specific garments, set exactly those. Never return an all-none outfit.`;
       const retryResult = await this.askModel(correctivePrompt);
       this.logRawSchemaDiff(retryResult, input);
       const retryDesign = aiValidationService.ensureDesign(
@@ -469,7 +512,7 @@ export class AiGenerationService {
           score: report.score,
         });
         const retryResult = await this.askModel(
-          `${this.buildPrompt(input, "generate", creative?.builderDirection)}\n\n${buildFaithfulnessCorrection(report)}`,
+          `${this.buildPrompt(input, "generate", creative?.builderDirection, itemContext)}\n\n${buildFaithfulnessCorrection(report)}`,
         );
         const retryDesign = aiValidationService.ensureDesign(
           normalizeDesignPayload(input, retryResult),
@@ -561,6 +604,7 @@ export class AiGenerationService {
       result: design,
       outfitSpec,
       finalSkinStatus,
+      ...(itemRoute ? { itemRoute, itemDescription: input.itemDescription ?? null, itemBlueprint } : {}),
       creativeDirection: creative
         ? {
             interpretedIntent: creative.interpretedIntent,
@@ -579,9 +623,22 @@ export class AiGenerationService {
               textureDirection: creative.selected.textureDirection,
               improvements: creative.selected.improvements,
             },
+            concepts: creative.concepts.map((concept) => ({
+              id: concept.id,
+              title: concept.title,
+              story: concept.story,
+              heroElement: concept.heroElement,
+              palette: concept.palette,
+              silhouette: concept.silhouette,
+              materials: concept.materials,
+            })),
             finalists: creative.finalists.map((concept) => ({
               id: concept.id,
               title: concept.title,
+              heroElement: { name: concept.heroElement.name, description: concept.heroElement.description },
+              palette: concept.palette,
+              critique: concept.critique,
+              improvements: concept.improvements,
             })),
           }
         : null,
