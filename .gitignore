@@ -52,3 +52,7 @@ Thumbs.db
 .pglite/
 artifacts/api-server/.pglite/
 
+# Playwright output
+playwright-report/
+test-results/
+
