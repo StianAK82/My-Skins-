@@ -3,7 +3,7 @@ import test from "node:test";
 import { buildVisualReviewPrompt, decideVisualReview, requiredVisualViews, visualDesignReviewSchema, visualReviewRequestSchema } from "./visual-design-review";
 
 const request = () => ({ generationId:"generation-1",attempt:1,prompt:"rune knight",outfitSummary:"top-armor-01:armor",itemIds:["top-armor-01"],classicExportValid:true,views:requiredVisualViews.map(view=>({view,imageUrl:"data:image/png;base64,AA=="})) });
-const observations = { selectedConceptVisible:true,heroElementVisible:true,silhouetteMatches:true,materialsReadable:true,frontBackCoherent:true,noCriticalClipping:true,noRequestedItemMissing:true,originalEnough:true,classicExportValid:true };
+const observations = { selectedConceptVisible:true,heroElementVisible:true,silhouetteMatches:true,materialsReadable:true,frontBackCoherent:true,noCriticalClipping:true,noRequestedItemMissing:true,originalEnough:true,classicExportValid:true,realWorldItemCorrect:true };
 
 test("visual review requires exactly five named browser views and stable item IDs",()=>{
   assert.equal(visualReviewRequestSchema.safeParse(request()).success,true);

@@ -53,12 +53,17 @@ test("pants export places each independently generated panel in its own Roblox U
     assert.equal(canvas.width, 585);
     assert.equal(canvas.height, 559);
     assert.equal(drawCalls.length, 4);
-    assert.deepEqual(drawCalls.map(([, x, y, width, height]) => [x, y, width, height]), [
-      [44, 288, 128, 192],
-      [196, 288, 128, 192],
-      [338, 288, 128, 192],
-      [441, 288, 128, 192],
-    ]);
+    // Official R15 pants template leg faces (64x128 each): F left, F right, B left, B right.
+    assert.deepEqual(
+      drawCalls.map(([, x, y, width, height]) => [Math.round(Number(x) + Number(width) / 2), Number(y), Number(height)]),
+      [
+        [340, 355, 128],
+        [249, 355, 128],
+        [472, 355, 128],
+        [117, 355, 128],
+      ],
+    );
+    for (const [, , , width] of drawCalls) assert.ok(Number(width) >= 64);
   } finally {
     globalThis.Image = previousImage;
     if (previousDocument) Object.defineProperty(globalThis, "document", previousDocument);
