@@ -55,7 +55,17 @@ export default function KidCreate() {
         setError(data.message ?? t.signInRequired);
         return;
       }
-      setSpec(universalOutfitSpecSchema.parse({ ...data.outfitSpec, creativeDirection: data.creativeDirection }));
+      const next = universalOutfitSpecSchema.parse({ ...data.outfitSpec, creativeDirection: data.creativeDirection });
+      setSpec(next);
+      const shirt = next.items.find((item) => item.category === "top" || item.category === "one_piece");
+      const pants = next.items.find((item) => item.category === "bottom");
+      const hair = next.items.find((item) => item.category === "hair");
+      sessionStorage.setItem("myskins-edit-look", JSON.stringify({
+        shirtColor: shirt?.colors[0] ?? "#2563eb",
+        pantsColor: pants?.colors[0] ?? shirt?.colors[0] ?? "#1e293b",
+        hairColor: hair?.colors[0] ?? "#111111",
+        hairStyle: hair?.kind === "long_hair" ? "long" : "short",
+      }));
     } catch {
       setError(lang === "no" ? "Noe gikk galt. Prøv igjen." : lang === "es" ? "Algo salió mal. Inténtalo otra vez." : "Something went wrong. Try again.");
     } finally {
@@ -116,13 +126,13 @@ export default function KidCreate() {
             <h2 className="text-xl font-bold">{lang === "no" ? "Dette laget vi" : lang === "es" ? "Esto hicimos" : "Here is your look"}</h2>
             {uploadable.length > 0 ? (
               <p className="text-sm text-emerald-300">
-                {lang === "no" ? "Kan lastes opp som klassiske klær:" : lang === "es" ? "Se puede subir como ropa clásica:" : "Can upload as classic clothing:"}{" "}
+                {lang === "no" ? "Kan lastes opp:" : lang === "es" ? "Se puede subir:" : "Can upload:"}{" "}
                 {uploadable.map((item) => item.label).join(", ")}
               </p>
             ) : null}
             {previewOnly.length > 0 ? (
               <p className="text-sm text-sky-300">
-                {lang === "no" ? "Vises her, men lastes ikke opp ennå:" : lang === "es" ? "Se ve aquí, pero aún no se sube:" : "Shown here, not uploaded yet:"}{" "}
+                {lang === "no" ? "Bare forhåndsvisning, lastes ikke opp:" : lang === "es" ? "Solo vista previa, no se sube:" : "Preview only, not uploaded:"}{" "}
                 {previewOnly.map((item) => item.label).join(", ")}
               </p>
             ) : null}

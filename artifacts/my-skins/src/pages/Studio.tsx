@@ -17,8 +17,21 @@ const FITS = [
   { id: "relaxed", label: "Relaxed", scale: 1.08 },
 ] as const;
 
+const LOOK_KEY = "myskins-edit-look";
+
+type SavedLook = {
+  shirtColor?: string;
+  pantsColor?: string;
+  hairColor?: string;
+  hairStyle?: "short" | "long";
+};
+
 export default function Studio() {
-  const { state, setBaseColor, setTemplate, setAvatarPatch, addLayer } = useDesignStore();
+  const { state, setTemplate, setAvatarPatch, setBaseColor } = useDesignStore();
+  const [shirtColor, setShirtColor] = useState("#2563eb");
+  const [pantsColor, setPantsColor] = useState("#1e293b");
+  const [hairColor, setHairColor] = useState("#111111");
+  const [hairStyle, setHairStyle] = useState<"short" | "long">("short");
   const [shirtUrl, setShirtUrl] = useState("");
   const [pantsUrl, setPantsUrl] = useState("");
   const [material, setMaterial] = useState<(typeof MATERIALS)[number]["id"]>("cotton");
@@ -26,10 +39,39 @@ export default function Studio() {
   const [status, setStatus] = useState("Change a control and watch the avatar update.");
 
   const fitScale = FITS.find((item) => item.id === fit)?.scale ?? 1;
+  const editingPants = state.template === "pants";
+  const activeColor = editingPants ? pantsColor : shirtColor;
+
+  useEffect(() => {
+    let saved: SavedLook | null = null;
+    try { saved = JSON.parse(sessionStorage.getItem(LOOK_KEY) ?? "null") as SavedLook | null; } catch { saved = null; }
+    const nextShirt = saved?.shirtColor ?? "#2563eb";
+    const nextPants = saved?.pantsColor ?? "#1e293b";
+    const nextHair = saved?.hairColor ?? "#111111";
+    const nextStyle = saved?.hairStyle === "long" ? "long" : "short";
+    setShirtColor(nextShirt);
+    setPantsColor(nextPants);
+    setHairColor(nextHair);
+    setHairStyle(nextStyle);
+    setBaseColor(nextShirt);
+    setAvatarPatch({
+      slots: {
+        hair: {
+          assetId: nextStyle === "long" ? "hair_long" : "hair_short",
+          color: nextHair,
+          scale: 1,
+          visible: true,
+          offset: { x: 0, y: 0, z: 0 },
+          rotation: { x: 0, y: 0, z: 0 },
+        },
+      },
+    });
+    if (saved) setStatus("Loaded the look you just made.");
+  }, [setAvatarPatch, setBaseColor]);
 
   useEffect(() => {
     const canvas = document.createElement("canvas");
-    const shirtState = { ...state, template: "shirt" as const };
+    const shirtState = { ...state, template: "shirt" as const, baseColor: shirtColor };
     const raw = renderDesignToCanvas(shirtState, canvas, { target: "preview" });
     const image = new Image();
     image.onload = () => {
@@ -43,8 +85,22 @@ export default function Studio() {
       setShirtUrl(out.toDataURL("image/png"));
     };
     image.src = raw;
-    void renderPantsTexture({ base: state.baseColor ?? "#1e293b", accent: state.paintSwatch }).then(setPantsUrl);
-  }, [state, material]);
+    void renderPantsTexture({ base: pantsColor, accent: pantsColor }).then((url) => {
+      if (material === "cotton") { setPantsUrl(url); return; }
+      const pantsImage = new Image();
+      pantsImage.onload = () => {
+        const out = document.createElement("canvas");
+        out.width = pantsImage.width;
+        out.height = pantsImage.height;
+        const ctx = out.getContext("2d");
+        if (!ctx) { setPantsUrl(url); return; }
+        ctx.filter = material === "satin" ? "contrast(1.15) brightness(1.12)" : "contrast(1.2) saturate(0.85)";
+        ctx.drawImage(pantsImage, 0, 0);
+        setPantsUrl(out.toDataURL("image/png"));
+      };
+      pantsImage.src = url;
+    });
+  }, [state, material, shirtColor, pantsColor]);
 
   const garment = useMemo(() => ({
     top: "hoodie" as const,
@@ -63,21 +119,27 @@ export default function Studio() {
           <label className="block text-sm font-bold">
             Shirt or pants
             <div className="mt-2 flex gap-2">
-              <button type="button" data-testid="template-shirt" className={`rounded-xl px-3 py-2 ${state.template === "shirt" ? "bg-emerald-400 text-slate-950" : "bg-slate-800"}`} onClick={() => { setTemplate("shirt"); setStatus("Now editing the shirt template."); }}>Shirt</button>
-              <button type="button" data-testid="template-pants" className={`rounded-xl px-3 py-2 ${state.template === "pants" ? "bg-emerald-400 text-slate-950" : "bg-slate-800"}`} onClick={() => { setTemplate("pants"); setStatus("Now editing the pants template."); }}>Pants</button>
+              <button type="button" data-testid="template-shirt" className={`rounded-xl px-3 py-2 ${!editingPants ? "bg-emerald-400 text-slate-950" : "bg-slate-800"}`} onClick={() => { setTemplate("shirt"); setStatus("Now editing the shirt. Pants stay as they are."); }}>Shirt</button>
+              <button type="button" data-testid="template-pants" className={`rounded-xl px-3 py-2 ${editingPants ? "bg-emerald-400 text-slate-950" : "bg-slate-800"}`} onClick={() => { setTemplate("pants"); setStatus("Now editing the pants. The shirt stays as it is."); }}>Pants</button>
             </div>
           </label>
 
           <label className="block text-sm font-bold">
-            Clothing color
+            {editingPants ? "Pants color" : "Shirt color"}
             <input
               data-testid="control-color"
               type="color"
-              value={state.baseColor ?? "#2563eb"}
+              value={activeColor}
               onChange={(event) => {
-                setBaseColor(event.target.value);
-                addLayer({ name: "Base color", type: "paintLayerSet", zone: state.template === "pants" ? "left_leg_front" : "front", color: event.target.value });
-                setStatus(`Clothing color is now ${event.target.value}.`);
+                const next = event.target.value;
+                if (editingPants) {
+                  setPantsColor(next);
+                  setStatus(`Pants color is now ${next}. The shirt did not change.`);
+                } else {
+                  setShirtColor(next);
+                  setBaseColor(next);
+                  setStatus(`Shirt color is now ${next}. The pants did not change.`);
+                }
               }}
               className="mt-2 h-12 w-full cursor-pointer rounded-xl bg-transparent"
             />
@@ -126,10 +188,12 @@ export default function Studio() {
             <input
               data-testid="control-hair"
               type="color"
-              defaultValue="#111111"
+              value={hairColor}
               onChange={(event) => {
-                setAvatarPatch({ slots: { hair: { assetId: "hair_short", color: event.target.value, scale: 1, visible: true, offset: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0 } } } });
-                setStatus(`Hair color is now ${event.target.value}.`);
+                const next = event.target.value;
+                setHairColor(next);
+                setAvatarPatch({ slots: { hair: { assetId: hairStyle === "long" ? "hair_long" : "hair_short", color: next, scale: 1, visible: true, offset: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0 } } } });
+                setStatus(`Hair color is now ${next}.`);
               }}
               className="mt-2 h-12 w-full cursor-pointer rounded-xl bg-transparent"
             />

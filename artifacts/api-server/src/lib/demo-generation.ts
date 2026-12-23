@@ -42,11 +42,13 @@ export function buildDemoGeneration(input: {
       ? ["#166534", "#14532D", "#052E16"]
       : /denim|dongeri|jacket|jakke/.test(text)
         ? ["#1E3A8A", "#F8FAFC", "#93C5FD"]
-        : /stripe|stripete/.test(text)
-          ? ["#64748B", "#F8FAFC", "#1E293B"]
-          : /black jeans|svarte jeans/.test(text)
-            ? ["#111827", "#F8FAFC", "#334155"]
-            : ["#2563EB", "#F97316", "#F8FAFC"];
+          : /stripe|stripete/.test(text)
+            ? ["#64748B", "#F8FAFC", "#1E293B"]
+            : /black jeans|svarte jeans/.test(text)
+              ? ["#111827", "#F8FAFC", "#334155"]
+              : /princess|prinsesse|dress|kjole|crown|krone/.test(text)
+                ? ["#DB2777", "#F59E0B", "#FCE7F3"]
+                : ["#2563EB", "#F97316", "#F8FAFC"];
   const result = normalizeDesignPayload(
     { prompt: input.prompt, itemType: input.itemType },
     { outfit, title: "Demo look", style: "kid studio", theme: input.prompt, colorPalette },
