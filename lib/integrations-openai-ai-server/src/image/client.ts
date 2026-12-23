@@ -54,18 +54,41 @@ export async function editImageBuffers(
   prompt: string,
   signal?: AbortSignal,
 ): Promise<Buffer> {
-  assertOpenAiConfigured();
-  const images = await Promise.all(inputs.map(({ data, filename }) =>
-    toFile(data, filename, { type: "image/png" })
-  ));
-  const response = await openai.images.edit({
-    model: "gpt-image-1",
-    image: images,
+  return editArtworkWithReference({
+    referencePng: inputs[0]?.data ?? Buffer.alloc(0),
     prompt,
     size: "1536x1024",
     quality: "high",
-    output_format: "png",
-  }, { signal });
+    background: "opaque",
+    signal,
+  });
+}
+
+/** Generate one artwork image that must match an attached reference panel. */
+export async function editArtworkWithReference(input: {
+  referencePng: Buffer;
+  prompt: string;
+  size: "1024x1024" | "1024x1536" | "1536x1024";
+  background: "transparent" | "opaque";
+  quality: "low" | "medium" | "high";
+  signal?: AbortSignal;
+}): Promise<Buffer> {
+  assertOpenAiConfigured();
+  const image = await toFile(input.referencePng, "reference.png", { type: "image/png" });
+  const response = await openai.images.edit(
+    {
+      model: "gpt-image-1",
+      image,
+      prompt: input.prompt,
+      size: input.size,
+      quality: input.quality,
+      background: input.background,
+      input_fidelity: "high",
+      output_format: "png",
+      n: 1,
+    },
+    input.signal ? { signal: input.signal } : undefined,
+  );
   const encoded = response.data?.[0]?.b64_json;
   if (!encoded) throw Object.assign(new Error("Malformed image response"), { code: "AI_IMAGE_RESPONSE" });
   return Buffer.from(encoded, "base64");

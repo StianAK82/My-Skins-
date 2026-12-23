@@ -1,1 +1,1 @@
-export { openai, generateImageBuffer, editImages, editImageBuffers } from "./client";
+export { openai, generateImageBuffer, editImages, editImageBuffers, editArtworkWithReference } from "./client";
