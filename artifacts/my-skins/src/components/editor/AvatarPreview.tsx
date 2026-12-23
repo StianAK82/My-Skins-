@@ -70,12 +70,13 @@ type ClothingMaps = {
 };
 type FaceMaps = { front: ThreeTexture; back: ThreeTexture; side: ThreeTexture };
 
-const SHIRT_FRONT: Zone = { left: 196, top: 118, width: 128, height: 128 };
-const SHIRT_BACK: Zone = { left: 338, top: 118, width: 128, height: 128 };
-const SHIRT_SIDE: Zone = { left: 44, top: 118, width: 128, height: 128 };
-const PANTS_FRONT: Zone = { left: 196, top: 288, width: 128, height: 192 };
-const PANTS_BACK: Zone = { left: 338, top: 288, width: 128, height: 192 };
-const PANTS_SIDE: Zone = { left: 44, top: 288, width: 128, height: 192 };
+// Official Roblox R15 classic template zones (see docs/ROBLOX_TEMPLATES.md).
+const SHIRT_FRONT: Zone = { left: 231, top: 74, width: 128, height: 128 };
+const SHIRT_BACK: Zone = { left: 427, top: 74, width: 128, height: 128 };
+const SHIRT_SIDE: Zone = { left: 361, top: 74, width: 64, height: 128 };
+const PANTS_FRONT: Zone = { left: 231, top: 74, width: 128, height: 128 };
+const PANTS_BACK: Zone = { left: 427, top: 74, width: 128, height: 128 };
+const PANTS_SIDE: Zone = { left: 361, top: 74, width: 64, height: 128 };
 
 function makeTextureFromZone(source: CanvasImageSource, zone: Zone, fallback = "#d1d5db") {
   // The atlas may be rendered at higher resolution than the 585x559 template — scale zone coords to match.
