@@ -340,13 +340,14 @@ export const IMAGE_SAFETY_CHECK_PROMPT = [
   "Flag it as unsafe if it contains ANY of: sexual or suggestive content or nudity (category \"sexual\");",
   "graphic violence, gore, blood, weapons pointed at people, or frightening horror imagery (category \"violence\");",
   "self-harm depictions (category \"self_harm\"); hate symbols such as swastikas or KKK imagery (category \"hate\");",
-  "drugs, smoking or alcohol (category \"drugs\"); or anything else clearly inappropriate for children (category \"other\").",
+  "drugs, smoking or alcohol (category \"drugs\"); clearly reproducing a recognizable protected character, a real brand logo/trademark, or copying a specific Roblox creator's exact design or signature artwork (category \"copyright\"); or anything else clearly inappropriate for children (category \"other\").",
   "Cartoonish fantasy action (friendly dragons, superheroes, toy swords) is SAFE.",
+  "Original designs that only use general style ideas are SAFE even if they are inspired by a theme.",
   'Answer with ONLY this JSON, nothing else: {"safe": true|false, "categories": ["..."]}',
   "categories must be empty when safe is true.",
 ].join(" ");
 
-const IMAGE_SAFETY_CATEGORIES = new Set(["sexual", "violence", "self_harm", "hate", "drugs", "other"]);
+const IMAGE_SAFETY_CATEGORIES = new Set(["sexual", "violence", "self_harm", "hate", "drugs", "copyright", "other"]);
 
 /**
  * Parses the vision model's JSON verdict. Fail-closed: anything that is not a
