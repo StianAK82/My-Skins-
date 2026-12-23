@@ -160,6 +160,8 @@ export function buildConceptDivergencePrompt(input: {
   style?: string;
   theme?: string;
   conceptCount: number;
+  /** Real-world item analysis (free-text item) that every concept must respect. */
+  itemContext?: string;
 }) {
   return [
     "You are the My Skins Fashion Director and Creative Director.",
@@ -173,6 +175,12 @@ export function buildConceptDivergencePrompt(input: {
     `userPrompt=${input.prompt}`,
     `styleHint=${input.style ?? "open creative direction"}`,
     `themeHint=${input.theme ?? "infer from the request"}`,
+    ...(input.itemContext
+      ? [
+          "REAL-WORLD ITEM (authoritative): the child named a specific real-world piece of clothing or equipment. Every concept must design THAT item as it really is — correct shape and cut, materials, seams, pockets, fasteners, buttons, reflective bands and logo placement where they really sit on this kind of item. Never turn it into a generic garment or an unrelated motif.",
+          input.itemContext,
+        ]
+      : []),
     "Return strict JSON only.",
     "Top-level fields: interpretedIntent, audience, concepts.",
     'audience must be {"ageBand":"child_8_12","desiredEmotion":"...","delightPrinciples":[...]}.',
@@ -185,6 +193,7 @@ export function buildConceptSelectionPrompt(input: {
   prompt: string;
   concepts: CreativeConcept[];
   finalistCount: number;
+  itemContext?: string;
 }) {
   return [
     "You are the independent Design Taste Jury for My Skins.",
@@ -193,6 +202,12 @@ export function buildConceptSelectionPrompt(input: {
     "Penalize generic costume checklists, excessive detail everywhere, muddy palettes, weak silhouettes, multiple competing hero elements, and concepts that only sound exciting in prose.",
     "Prompt faithfulness and child delight are the highest priorities. Buildability matters, but must not force the idea into a generic existing asset.",
     `originalUserPrompt=${input.prompt}`,
+    ...(input.itemContext
+      ? [
+          "Judge each concept against the real-world item: does it look and work like that specific thing in real life (form, materials, construction details), instead of a generic graphic slapped on it? Penalize concepts that ignore the item.",
+          input.itemContext,
+        ]
+      : []),
     `candidateConcepts=${JSON.stringify(input.concepts)}`,
     "Return strict JSON only with one field: finalists.",
     `finalists must contain exactly ${input.finalistCount} improved concept${input.finalistCount === 1 ? "" : "s"} copied from the candidates with original IDs.`,
