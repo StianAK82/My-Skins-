@@ -1,11 +1,18 @@
 import { Router, type IRouter } from "express";
 import { z } from "zod";
-import { openai } from "@workspace/integrations-openai-ai-server";
+import { editArtworkWithReference, openai } from "@workspace/integrations-openai-ai-server";
 import {
   aiGenerateRequestSchema,
   aiImproveRequestSchema,
   stylizedOutfitGenerateRequestSchema,
 } from "../lib/ai-contracts";
+import {
+  buildDesignSheetPrompt,
+  buildGarmentArtworkPrompt,
+  buildMotifPrompt,
+  garmentArtworkZoneSchema,
+} from "../lib/garment-artwork";
+import { classifyItemRoute } from "../lib/product-route";
 import { aiGenerationService } from "../services/ai/ai-generation.service";
 import { aiHistoryService } from "../services/ai/ai-history.service";
 import {
@@ -26,10 +33,6 @@ import {
   EntitlementError,
   generationEntitlements,
 } from "../lib/generation-entitlements";
-import {
-  buildGarmentArtworkPrompt,
-  garmentArtworkZoneSchema,
-} from "../lib/garment-artwork";
 
 const router: IRouter = Router();
 
@@ -145,9 +148,27 @@ router.post("/ai/generate", async (req, res): Promise<void> => {
         );
       return;
     }
+    // The product the child picked (or the free-text item they wrote) decides
+    // which template the plan is built for. Unknown items are never forced into
+    // a classic template: they get a downloadable design sheet.
+    const itemRoute = parsed.data.productKind
+      ? classifyItemRoute({
+          productKind: parsed.data.productKind,
+          itemDescription: parsed.data.itemDescription,
+          prompt: parsed.data.prompt,
+        })
+      : null;
+    const productInput = parsed.data.productKind
+      ? {
+          ...parsed.data,
+          itemType: (itemRoute?.route === "classic_pants" ? "classic_pants" : "classic_shirt") as
+            | "classic_shirt"
+            | "classic_pants",
+        }
+      : parsed.data;
     const result = await aiGenerationService.generateDesign(
       getUserId(req),
-      parsed.data,
+      productInput,
       parsed.data.generationId,
     );
     if (result.finalSkinStatus === "UNSUPPORTED") {
@@ -232,7 +253,9 @@ router.post("/ai/visual-review", async (req, res): Promise<void> => {
       getUserId(req),
       parsed.data.generationId,
     );
-    if (!reservation || reservation.status !== "ACTIVE") {
+    // A finished generation (CAPTURED) may be reviewed again after the child asks
+    // for a targeted change; an ACTIVE one is being reviewed the first time.
+    if (!reservation || !["ACTIVE", "CAPTURED"].includes(reservation.status)) {
       res
         .status(409)
         .json(
@@ -278,7 +301,7 @@ router.post("/ai/visual-review", async (req, res): Promise<void> => {
       );
     else if (
       ["UNSUPPORTED", "MANUAL_REVIEW"].includes(gate.status) ||
-      (gate.status === "NEEDS_REPAIR" && parsed.data.attempt >= 2)
+      (gate.status === "NEEDS_REPAIR" && parsed.data.attempt >= 3)
     )
       await generationEntitlements.releaseGenerationCredit(
         getUserId(req),
@@ -326,18 +349,38 @@ router.post("/ai/visual-review", async (req, res): Promise<void> => {
 });
 
 const heroImageRequestSchema = z.object({
-  prompt: z.string().min(1).max(1_200),
+  prompt: z.string().min(1).max(2_000),
   kind: z
-    .enum(["motif", "fabric", "garment-top", "garment-bottom", "garment-zone"])
+    .enum(["motif", "fabric", "garment-top", "garment-bottom", "garment-zone", "item-sheet"])
     .optional()
     .default("motif"),
   zone: garmentArtworkZoneSchema.optional(),
+  productKind: z.enum(["classic_shirt", "classic_pants", "tshirt_motif"]).optional(),
+  // Free-text real-world item (for example «refleksvest», «ryggsekk»).
+  itemDescription: z.string().min(1).max(200).optional(),
+  itemBlueprint: z.string().min(1).max(2000).optional(),
+  allowText: z.boolean().optional(),
   repairInstruction: z.string().min(1).max(300).optional(),
+  // Another finished panel of the same garment (for example the front) that
+  // the new panel must visually match.
+  referenceImage: z.string().startsWith("data:image/").max(8_000_000).optional(),
   generationId: z.string().regex(/^[A-Za-z0-9:_-]{8,200}$/),
 }).superRefine((request, ctx) => {
   if (request.kind === "garment-zone" && !request.zone)
     ctx.addIssue({ code: "custom", path: ["zone"], message: "A garment zone is required" });
 });
+
+/** Decodes a PNG data URL from the browser into a buffer; anything else is ignored. */
+function decodeReferencePng(dataUrl: string | undefined): Buffer | null {
+  const match = dataUrl?.match(/^data:image\/png;base64,([A-Za-z0-9+/=]+)$/);
+  if (!match) return null;
+  try {
+    const buffer = Buffer.from(match[1], "base64");
+    return buffer.length > 0 ? buffer : null;
+  } catch {
+    return null;
+  }
+}
 
 // Generates the actual artwork described in the prompt (gpt-image-1, transparent PNG).
 router.post("/ai/hero-image", async (req, res): Promise<void> => {
@@ -355,7 +398,9 @@ router.post("/ai/hero-image", async (req, res): Promise<void> => {
       getUserId(req),
       parsed.data.generationId,
     );
-    if (!reservation || reservation.status !== "ACTIVE") {
+    // Targeted repairs of an already finished skin reuse the same reservation.
+    const repairOfFinishedSkin = Boolean(parsed.data.repairInstruction) && reservation?.status === "CAPTURED";
+    if (!reservation || (reservation.status !== "ACTIVE" && !repairOfFinishedSkin)) {
       res
         .status(402)
         .json(
@@ -374,22 +419,40 @@ router.post("/ai/hero-image", async (req, res): Promise<void> => {
     const kind = parsed.data.kind;
     const isFabric = kind === "fabric";
     const isZoneArtwork = kind === "garment-zone";
+    const isDesignSheet = kind === "item-sheet";
     const isGarment = kind === "garment-top" || kind === "garment-bottom" || isZoneArtwork;
     const zone = parsed.data.zone;
     if (isZoneArtwork && !zone) {
       res.status(400).json({ error: "A garment zone is required" });
       return;
     }
+    // Only garment-zone artwork can use another panel as a style reference.
+    const referencePng = isZoneArtwork ? decodeReferencePng(parsed.data.referenceImage) : null;
     const garmentPart =
       kind === "garment-top"
         ? "the UPPER-BODY garment (shirt, hoodie, jacket, sweater — whatever upper-body clothing the description mentions or implies)"
         : "the LOWER-BODY garment (trousers, jeans, skirt, shorts — whatever lower-body clothing the description mentions or implies)";
-    const imagePrompt = isZoneArtwork && zone
+    const imagePrompt = isDesignSheet
+      ? buildDesignSheetPrompt({
+          itemDescription: parsed.data.itemDescription ?? parsed.data.prompt.slice(0, 80),
+          brief: parsed.data.prompt,
+          blueprint: parsed.data.itemBlueprint,
+          allowText: parsed.data.allowText,
+          repairInstruction: parsed.data.repairInstruction,
+        })
+      : isZoneArtwork && zone
       ? buildGarmentArtworkPrompt({
           brief: parsed.data.prompt,
           zone,
           repairInstruction: parsed.data.repairInstruction,
+          productKind: parsed.data.productKind === "classic_pants" || parsed.data.productKind === "tshirt_motif" ? parsed.data.productKind : "classic_shirt",
+          allowText: parsed.data.allowText,
+          itemDescription: parsed.data.itemDescription,
+          itemBlueprint: parsed.data.itemBlueprint,
+          referenceImage: Boolean(referencePng),
         })
+      : kind === "motif"
+        ? buildMotifPrompt({ brief: parsed.data.prompt, allowText: parsed.data.allowText })
       : isGarment
       ? [
           `Photorealistic flat clothing texture: the front cloth panel of ${garmentPart}.`,
@@ -424,15 +487,30 @@ router.post("/ai/hero-image", async (req, res): Promise<void> => {
             "No watermark. No frame. No text unless explicitly requested.",
           ].join(" ");
 
-    const result = await openai.images.generate({
-      model: "gpt-image-1",
-      prompt: imagePrompt,
-      size: isZoneArtwork && zone?.includes("leg") ? "1024x1536" : "1024x1024",
-      background: isFabric || isGarment ? "opaque" : "transparent",
-      quality: isZoneArtwork ? "high" : "medium",
-    });
-
-    const b64 = result.data?.[0]?.b64_json;
+    const imageSize = isZoneArtwork && zone?.includes("leg") ? "1024x1536" : "1024x1024";
+    const imageBackground = isDesignSheet ? "transparent" : isFabric || isGarment ? "opaque" : "transparent";
+    const imageQuality = isZoneArtwork || isDesignSheet ? "high" : "medium";
+    let b64: string | undefined;
+    if (referencePng) {
+      // Generate this panel with the finished reference panel attached so the
+      // palette, material, lighting and style match the rest of the garment.
+      b64 = (await editArtworkWithReference({
+        referencePng,
+        prompt: imagePrompt,
+        size: imageSize,
+        background: imageBackground === "opaque" ? "opaque" : "transparent",
+        quality: imageQuality,
+      })).toString("base64");
+    } else {
+      const result = await openai.images.generate({
+        model: "gpt-image-1",
+        prompt: imagePrompt,
+        size: imageSize,
+        background: imageBackground,
+        quality: imageQuality,
+      });
+      b64 = result.data?.[0]?.b64_json;
+    }
     if (!b64) {
       res.status(502).json({ error: "Image generation returned no image" });
       return;
@@ -504,6 +582,103 @@ router.post("/ai/hero-image", async (req, res): Promise<void> => {
     }
     req.log.error({ err }, "ai.v2.hero_image.failed");
     res.status(500).json({ error: "Image generation failed" });
+  }
+});
+
+const repairZonesByProduct = {
+  classic_shirt: ["front", "back", "left_sleeve", "right_sleeve"],
+  classic_pants: ["left_leg_front", "right_leg_front", "left_leg_back", "right_leg_back"],
+  tshirt_motif: ["front"],
+} as const;
+
+const repairRequestSchema = z.object({
+  generationId: z.string().regex(/^[A-Za-z0-9:_-]{8,200}$/),
+  instruction: z.string().min(1).max(300),
+  productKind: z.enum(["classic_shirt", "classic_pants", "tshirt_motif"]),
+  brief: z.string().min(1).max(2_000),
+  outfitSummary: z.string().max(2_000).optional(),
+  selectedConcept: z.string().max(2_000).optional(),
+  allowText: z.boolean().optional(),
+});
+
+const repairPlanSchema = z.object({
+  summary: z.string().min(1).max(400),
+  affectedZones: z
+    .array(z.object({ zone: z.string().min(1), repairInstruction: z.string().min(1).max(300), reason: z.string().min(1).max(200) }).strict())
+    .max(4),
+});
+
+// Targeted change requested by the child after the skin is finished («gjør hetten
+// grønn»). The AI only picks which UV surfaces must change and writes one repair
+// instruction per surface; the normal hero-image + compile + visual-review loop
+// then re-renders and re-reviews the affected surfaces. This replaces the old
+// /ai/improve and /ai/remix endpoints.
+router.post("/ai/repair", async (req, res): Promise<void> => {
+  if (!ensureAuthenticated(req, res)) return;
+  const parsed = repairRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Invalid repair request", details: parsed.error.flatten() });
+    return;
+  }
+  try {
+    const reservation = await generationEntitlements.getReservationByGeneration(getUserId(req), parsed.data.generationId);
+    if (!reservation || !["ACTIVE", "CAPTURED"].includes(reservation.status)) {
+      res.status(409).json({ error: "This skin cannot be changed.", code: "NO_ACTIVE_RESERVATION" });
+      return;
+    }
+    const allowed = repairZonesByProduct[parsed.data.productKind];
+    const allowText =
+      Boolean(parsed.data.allowText) ||
+      /skriv|tekst|text|bokstav|ordet|tall|nummer|navn|logo|["«»]/i.test(parsed.data.instruction);
+    const systemPrompt = [
+      "You are the My Skins targeted repair planner for Roblox classic clothing artwork.",
+      "A child has a finished garment made from separate AI-generated UV panels and asks for one change in plain language.",
+      "Decide which existing panels must be regenerated for the change to be visible on the finished garment. Change as few panels as possible. If the change affects the whole garment (for example a new base colour), include every panel it truly touches.",
+      `Product kind: ${parsed.data.productKind}. Allowed zones: ${allowed.join(", ")}.`,
+      parsed.data.productKind === "tshirt_motif"
+        ? "For tshirt_motif there is exactly ONE motif panel with zone front. Always return the front zone unless the request is impossible for a motif."
+        : "Use front for the chest/front torso, back for the back, left_sleeve/right_sleeve for sleeves, left_leg_front/right_leg_front/left_leg_back/right_leg_back for trousers.",
+      "Each repairInstruction must describe only the visual change for that one panel, preserve the established design that the change does not mention, keep the design original (never copy protected characters, brands, logos or specific creators), and must not add letters/words/numbers unless the child asked for text.",
+      `Child change request: ${parsed.data.instruction}`,
+      `Original design brief: ${parsed.data.brief}`,
+      ...(parsed.data.selectedConcept ? [`Selected concept: ${parsed.data.selectedConcept}`] : []),
+      ...(parsed.data.outfitSummary ? [`Current outfit: ${parsed.data.outfitSummary}`] : []),
+      "Return strict JSON only: {\"summary\":\"short explanation for the child in the child's language\",\"affectedZones\":[{\"zone\":\"one allowed zone\",\"repairInstruction\":\"what to redraw on this panel\",\"reason\":\"why this panel\"}]}.",
+      "If the request cannot be expressed as a change to one or more allowed panels, return an empty affectedZones list and explain why in summary.",
+    ].join("\n");
+    const completion = await openai.chat.completions.create({
+      model: "gpt-5.2",
+      max_completion_tokens: 1_500,
+      response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: "You are a precise JSON planner for garment artwork repairs. Return JSON only." },
+        { role: "user", content: systemPrompt },
+      ],
+    });
+    const content = completion.choices[0]?.message?.content;
+    if (!content) throw new SyntaxError("Repair planner returned no result");
+    const json = content.match(/```(?:json)?\s*([\s\S]*?)\s*```/i)?.[1] ?? content;
+    const plan = repairPlanSchema.parse(JSON.parse(json));
+    const affectedZones = plan.affectedZones
+      .filter((item) => (allowed as readonly string[]).includes(item.zone))
+      .filter((item, index, list) => list.findIndex((other) => other.zone === item.zone) === index);
+    const needsManualReview = affectedZones.length === 0;
+    req.log.info(
+      { generationId: parsed.data.generationId, productKind: parsed.data.productKind, affectedZones: affectedZones.map((item) => item.zone), needsManualReview },
+      "ai.repair.planned",
+    );
+    res.json({
+      generationId: parsed.data.generationId,
+      summary: plan.summary,
+      affectedZones,
+      allowText,
+      needsManualReview,
+    });
+  } catch (err) {
+    if (err instanceof ZodError) return schema422(req, res, err);
+    if (err instanceof SyntaxError) return schema422(req, res, err);
+    req.log.error({ err, generationId: parsed.data.generationId }, "ai.repair.failed");
+    res.status(502).json({ error: "Repair planning failed" });
   }
 });
 
