@@ -4,14 +4,39 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/not-found";
 import Create from "@/pages/Create";
+import Studio from "@/pages/Studio";
 import FitCheck from "@/pages/FitCheck";
+import KidCreate from "@/pages/KidCreate";
+import ParentPay from "@/pages/ParentPay";
+import Sell from "@/pages/Sell";
+import Pricing from "@/pages/Pricing";
+import Account from "@/pages/Account";
+import { PrivacyPage, TermsPage } from "@/pages/Legal";
+import { SiteHeader } from "@/components/SiteHeader";
 
 const queryClient = new QueryClient();
+
+function CreateRoute() {
+  return (
+    <div className="min-h-screen bg-slate-950">
+      <SiteHeader />
+      <Create />
+    </div>
+  );
+}
 
 function Router() {
   return (
     <Switch>
-      <Route path="/" component={Create} />
+      <Route path="/" component={KidCreate} />
+      <Route path="/studio" component={CreateRoute} />
+      <Route path="/edit" component={Studio} />
+      <Route path="/parent-pay" component={ParentPay} />
+      <Route path="/sell" component={Sell} />
+      <Route path="/pricing" component={Pricing} />
+      <Route path="/account" component={Account} />
+      <Route path="/terms" component={TermsPage} />
+      <Route path="/privacy" component={PrivacyPage} />
       <Route path="/fit-check" component={FitCheck} />
       <Route component={NotFound} />
     </Switch>

@@ -1,6 +1,6 @@
 import { getAssetById, getLayerOverlayImage } from "./assets.ts";
 import type { DesignLayer, DesignState } from "./design-state.ts";
-import { TEMPLATE_SIZE, TEMPLATE_ZONES, type ZoneRect } from "./templates.ts";
+import { OFFICIAL_PANELS, TEMPLATE_SIZE, TEMPLATE_ZONES, facesForZone, type ZoneRect } from "./templates.ts";
 
 type ImageCacheEntry = { status: "loading" | "loaded" | "error"; image: CanvasImageSource | null };
 
@@ -107,12 +107,12 @@ function drawBrush(ctx: CanvasRenderingContext2D, layer: DesignLayer) {
 }
 
 function drawZoneColor(ctx: CanvasRenderingContext2D, state: DesignState, layer: DesignLayer) {
-  const zone = TEMPLATE_ZONES[state.template][layer.zone];
-  if (!zone) return;
+  const faces = facesForZone(state.template, layer.zone);
+  if (faces.length === 0) return;
   ctx.save();
   ctx.globalAlpha = layer.transform.opacity;
   ctx.fillStyle = layer.color ?? "#64748b";
-  ctx.fillRect(zone.left, zone.top, zone.width, zone.height);
+  for (const zone of faces) ctx.fillRect(zone.left, zone.top, zone.width, zone.height);
   ctx.restore();
 }
 
@@ -329,7 +329,9 @@ export function renderDesignToCanvas(state: DesignState, canvas: HTMLCanvasEleme
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
   ctx.clearRect(0, 0, TEMPLATE_SIZE.width, TEMPLATE_SIZE.height);
   ctx.fillStyle = state.baseColor ?? "#0f172a";
-  ctx.fillRect(0, 0, TEMPLATE_SIZE.width, TEMPLATE_SIZE.height);
+  for (const panel of OFFICIAL_PANELS[state.template]) {
+    ctx.fillRect(panel.left, panel.top, panel.width, panel.height);
+  }
 
   state.layers.forEach((layer) => {
     if (!shouldRenderLayerInTarget(layer, target)) return;

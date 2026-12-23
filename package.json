@@ -5,15 +5,17 @@
   "license": "MIT",
   "scripts": {
     "preinstall": "sh -c 'rm -f package-lock.json yarn.lock; case \"$npm_config_user_agent\" in pnpm/*) ;; *) echo \"Use pnpm instead\" >&2; exit 1 ;; esac'",
-    "build": "pnpm run typecheck && pnpm run build:packages",
+    "build": "pnpm run typecheck && pnpm run build:packages && node scripts/migrate.mjs",
     "build:packages": "pnpm -r --if-present run build",
+    "start": "node --enable-source-maps artifacts/api-server/dist/index.mjs",
     "typecheck:libs": "tsc --build",
     "typecheck": "pnpm run typecheck:libs && pnpm -r --filter \"./artifacts/**\" --filter \"./scripts\" --if-present run typecheck",
     "test": "pnpm run test:unit && pnpm run test:integration",
     "test:unit": "pnpm --filter @workspace/api-server test && pnpm --filter @workspace/my-skins test",
     "test:integration": "pnpm --filter @workspace/api-server test:integration",
     "verify:api-server": "pnpm --filter @workspace/api-zod exec tsc -p tsconfig.json && pnpm --filter @workspace/db exec tsc -p tsconfig.json && pnpm --filter @workspace/api-server run typecheck && pnpm --filter @workspace/api-server run test",
-    "test:visual": "playwright test"
+    "test:visual": "playwright test",
+    "quality:check": "node scripts/quality-check.mjs"
   },
   "private": true,
   "devDependencies": {

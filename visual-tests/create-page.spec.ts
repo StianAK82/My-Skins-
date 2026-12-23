@@ -197,6 +197,7 @@ async function installApiFixtures(
       const fixture = [...workflowFixtures, ...creativeBenchmarks].find(
         ([prompt]) => prompt === body.prompt,
       );
+      const fixtureTitle = Array.isArray(fixture?.[2]) ? fixture[2].join(" ") : "Visible Direction";
       const outfit = body.previousOutfit
         ? {
             ...body.previousOutfit,
@@ -216,14 +217,14 @@ async function installApiFixtures(
       await route.fulfill({
         json: {
           meta: {
-            generationId: "fixture",
+            generationId: body.generationId ?? "00000000-0000-4000-8000-000000000099",
             status: "degraded",
             warnings: ["Five-view browser visual acceptance is required before READY"],
             deprecated: false,
           },
           result,
           outfitSpec: legacyToUniversalOutfitSpec({
-            generationId: "00000000-0000-4000-8000-000000000099",
+            generationId: (body as { generationId?: string }).generationId ?? "00000000-0000-4000-8000-000000000099",
             prompt: body.prompt,
             style: result.style,
             palette: result.colorPalette,
@@ -231,9 +232,9 @@ async function installApiFixtures(
           }),
           creativeDirection: {
             selected: {
-              id: `benchmark-${body.prompt.toLowerCase().replace(/[^a-z0-9]+/g,"-")}`, title: fixture?.[2] ?? "Visible Direction", story: `The back continues ${fixture?.[2] ?? "the concept"}`,
+              id: `benchmark-${body.prompt.toLowerCase().replace(/[^a-z0-9]+/g,"-")}`, title: fixtureTitle, story: `The back continues ${fixtureTitle}`,
               silhouette: { primaryShape: /robot|knight/.test(body.prompt.toLowerCase()) ? "broad angular heroic shoulders" : /princess/.test(body.prompt.toLowerCase()) ? "long dramatic gown" : "fitted readable silhouette", largeForms:["distinct upper body"], secondaryForms:["ornament plates"], asymmetry:/robot|pirate/.test(body.prompt.toLowerCase()) ? "strong right-side feature" : "intentional symmetry" },
-              heroElement: { name: fixture?.[2] ?? "Hero mark", description:/robot/.test(body.prompt.toLowerCase()) ? "luminous robotic arm" : "luminous chest emblem", bodyLocation:/princess/.test(body.prompt.toLowerCase()) ? "head crown" : "chest", memoryHook:"recognizable at thumbnail size" },
+              heroElement: { name: fixtureTitle, description:/robot/.test(body.prompt.toLowerCase()) ? "luminous robotic arm" : "luminous chest emblem", bodyLocation:/princess/.test(body.prompt.toLowerCase()) ? "head crown" : "chest", memoryHook:"recognizable at thumbnail size" },
               palette:["#111827","#2563EB","#D4AF37"], materials:/fleece/.test(body.prompt.toLowerCase()) ? ["soft grey fleece","cotton"] : ["darkened metal","emissive accents"], garmentDirection:["structured panels"], accessoryDirection:["one hero feature"], textureDirection:["zone-specific ornament","subtle wear"],
             },
           },
@@ -257,7 +258,11 @@ async function installApiFixtures(
       return;
     }
     if (enableAi && path === "/api/ai/hero-image") {
-      await route.fulfill({ json: {} });
+      await route.fulfill({
+        json: {
+          imageUrl: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+        },
+      });
       return;
     }
     state.unexpected.push(`${request.method()} ${path}`);
@@ -281,8 +286,8 @@ test("Create page loads with prompt presets and 3D preview canvas", async ({
   page,
 }) => {
   const api = await installApiFixtures(page);
-  await page.goto("/");
-  await expect(page.getByText("My Skins")).toBeVisible();
+  await page.goto("/studio");
+  await expect(page.getByRole("heading", { name: "My Skins" })).toBeVisible();
   await expect(
     page.getByText("Dragon", { exact: false }).first(),
   ).toBeVisible();
@@ -314,7 +319,8 @@ test("Create page loads with prompt presets and 3D preview canvas", async ({
 
 test("free-first balance and 2D/3D choice use child-friendly server state", async ({ page }) => {
   const api = await installApiFixtures(page);
-  await page.goto("/");
+  await page.goto("/studio");
+  await page.locator("details").last().evaluate((element) => { (element as HTMLDetailsElement).open = true; });
   await expect(page.getByTestId("generation-credit-message")).toHaveText("Your first skin is free.");
   const previewType = page.getByLabel("Preview type");
   await expect(previewType.getByRole("button", { name: "2D" })).toBeVisible();
@@ -324,7 +330,8 @@ test("free-first balance and 2D/3D choice use child-friendly server state", asyn
 
 test("promotion redemption refreshes the authoritative child-friendly balance", async ({ page }) => {
   const api = await installApiFixtures(page);
-  await page.goto("/");
+  await page.goto("/studio");
+  await page.locator("details").last().evaluate((element) => { (element as HTMLDetailsElement).open = true; });
   await page.getByLabel("Do you have a code?").fill("FREE3DPREVIEW");
   await page.getByRole("button", { name: "Use code" }).click();
   await expect(page.getByRole("status")).toHaveText("Your free skin credit is ready.");
@@ -335,8 +342,8 @@ test("promotion redemption refreshes the authoritative child-friendly balance", 
 test("Create page works on a narrow mobile viewport", async ({ page }) => {
   const api = await installApiFixtures(page);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/");
-  await expect(page.getByText("My Skins")).toBeVisible();
+  await page.goto("/studio");
+  await expect(page.getByRole("heading", { name: "My Skins" })).toBeVisible();
   await expect(page.locator("canvas").first()).toBeVisible({ timeout: 20_000 });
   assertApiIsolation(api);
   await page.screenshot({
@@ -348,6 +355,7 @@ test("Create page works on a narrow mobile viewport", async ({ page }) => {
 test("deterministic child workflows keep every requested item", async ({
   page,
 }) => {
+  test.setTimeout(480_000);
   const consoleErrors: string[] = [];
   page.on("console", (message) => {
     if (message.type() === "error") consoleErrors.push(message.text());
@@ -358,9 +366,9 @@ test("deterministic child workflows keep every requested item", async ({
   });
 
   for (const [prompt, , expected] of workflowFixtures) {
-    await page.goto("/");
-    await page.locator("details").last().click();
-    await page.locator("details input").fill(prompt);
+    await page.goto("/studio");
+    await page.locator("details").last().evaluate((element) => { (element as HTMLDetailsElement).open = true; });
+    await page.getByPlaceholder("E.g. “black dragon hoodie with red flames”").fill(prompt);
     await page.locator("details button[type=submit]").click();
     const result = page.getByTestId("outfit-result");
     await expect(result).toHaveAttribute(
@@ -368,20 +376,22 @@ test("deterministic child workflows keep every requested item", async ({
       prompt.startsWith("Football")
         ? "external_verification_required"
         : "complete",
+      { timeout: 60_000 },
     );
     const text = (await result.innerText()).toLowerCase();
     for (const item of expected) expect(text).toContain(item);
   }
 
-  await page.goto("/");
-  await page.locator("details").last().click();
+  await page.goto("/studio");
+  await page.locator("details").last().evaluate((element) => { (element as HTMLDetailsElement).open = true; });
   await page
-    .locator("details input")
+    .getByPlaceholder("E.g. “black dragon hoodie with red flames”")
     .fill("Backpack and large white angel wings");
   await page.locator("details button[type=submit]").click();
   await expect(page.getByTestId("outfit-result")).toHaveAttribute(
     "data-generation-state",
     "complete",
+    { timeout: 90_000 },
   );
   await page
     .locator('input[placeholder*="make the wings"]')
@@ -410,20 +420,22 @@ test("a terminal result remains visible when visual review is unavailable", asyn
     enableAi: true,
     visualReview: "unavailable",
   });
-  await page.goto("/");
-  await page.locator("details").last().click();
-  await page.locator("details input").fill("White hoodie");
+  await page.goto("/studio");
+  await page.locator("details").last().evaluate((element) => { (element as HTMLDetailsElement).open = true; });
+  await page.getByPlaceholder("E.g. “black dragon hoodie with red flames”").fill("White hoodie");
   await page.locator("details button[type=submit]").click();
 
   const result = page.getByTestId("outfit-result");
-  await expect(result).toBeVisible();
+  await expect(result).toBeVisible({ timeout: 30_000 });
   await expect(result).toHaveAttribute(
     "data-generation-state",
     "external_verification_required",
+    { timeout: 30_000 },
   );
   await expect(page.getByTestId("canonical-result")).toHaveAttribute(
     "data-lifecycle",
     "external_verification_required",
+    { timeout: 30_000 },
   );
   assertApiIsolation(api);
 });
@@ -454,11 +466,11 @@ test("seven creative benchmarks require five-view runtime acceptance", async ({
 
   for (const requestedPrompt of evidenceCases) {
     const prompt = requestedPrompt;
-    await page.goto("/");
-    await page.locator("details").last().click();
-    await page.locator("details input").fill(prompt);
+    await page.goto("/studio");
+    await page.locator("details").last().evaluate((element) => { (element as HTMLDetailsElement).open = true; });
+    await page.getByPlaceholder("E.g. “black dragon hoodie with red flames”").fill(prompt);
     await page.locator("details button[type=submit]").click();
-    await expect(page.getByTestId("outfit-result")).toBeVisible();
+    await expect(page.getByTestId("outfit-result")).toBeVisible({ timeout: 30_000 });
     const canonical = page.getByTestId("canonical-result");
     await expect(canonical).toHaveAttribute("data-lifecycle", "complete", { timeout: 30_000 });
     const generationId = await canonical.getAttribute("data-generation-id");
@@ -473,7 +485,9 @@ test("seven creative benchmarks require five-view runtime acceptance", async ({
       await page.getByTestId(`camera-${view}`).click();
       await page.waitForTimeout(250);
       const path = `${evidenceRoot}/${slug}/desktop-${view}.png`;
-      await preview.screenshot({ path });
+      await mkdir(`${evidenceRoot}/${slug}`, { recursive: true });
+      const dataUrl = await preview.locator("canvas").evaluate((canvas) => (canvas as HTMLCanvasElement).toDataURL("image/png"));
+      await writeFile(path, Buffer.from(dataUrl.split(",")[1] ?? "", "base64"));
       capturedEvidence.push({
         prompt: requestedPrompt,
         view: ({ "front-45":"front_45", right:"side", "back-45":"back_45" } as Record<string,string>)[view] ?? view,

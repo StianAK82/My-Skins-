@@ -713,6 +713,7 @@ export default function Create() {
       const generationId = crypto.randomUUID();
       activeGenerationIdRef.current = generationId;
       const start = await apiPost<unknown>("/ai/generate", { prompt: usedPrompt, itemType: "classic_shirt", style: "AI velger", theme: usedPrompt, clientRequestId: crypto.randomUUID(), generationId, idempotencyKey: crypto.randomUUID(), requestedMode: generationMode });
+      if (start.status === 401) { window.location.href = `${API_BASE}/auth/roblox/login?returnTo=${encodeURIComponent(window.location.pathname)}`; return; }
       if (start.status !== 200) { const issue = start.data as { code?: string; message?: string }; const error = new Error(issue.message ?? "generation failed") as Error & { status?:number; code?:string }; error.status=start.status; error.code=issue.code; throw error; }
       const rawResponse = start.data as { result: unknown; outfitSpec?: unknown; creativeDirection?: unknown; lifecycle?: CanonicalLifecycle };
       setLifecycle("validating");
@@ -1278,19 +1279,20 @@ export default function Create() {
       if (!files) return;
 
       const consume = await apiPost<{ ok?: boolean; needsPayment?: boolean }>("/payments/consume-free");
+      if (consume.status === 401) {
+        storePendingRobloxDelivery(files);
+        window.location.href = `${API_BASE}/auth/roblox/login?returnTo=${encodeURIComponent(window.location.pathname)}`;
+        return;
+      }
       if (consume.status === 200 && consume.data.ok) {
         setReadyFiles(files);
         if (robloxMe?.loggedIn) {
           setUploadStatus(t.sendingDirect);
           const result = await directUpload(files);
           setUploadStatus(result.msg);
-        } else if (robloxMe?.configured) {
-          // Preserve already-paid files across OAuth so returning users are not charged twice.
+        } else {
           storePendingRobloxDelivery(files);
           window.location.href = `${API_BASE}/auth/roblox/login?returnTo=${encodeURIComponent(window.location.pathname)}`;
-        } else {
-          openRobloxWithFiles(files);
-          setUploadStatus(t.uploadDoneMsg);
         }
         await refreshStatus();
         return;
@@ -1311,6 +1313,10 @@ export default function Create() {
         }
         setUploadStatus(t.sendingToPayment);
         const checkout = await apiPost<{ checkoutUrl?: string; error?: string }>("/payments/create-checkout-session");
+        if (checkout.status === 401) {
+          window.location.href = `${API_BASE}/auth/roblox/login?returnTo=/pricing`;
+          return;
+        }
         if (checkout.data.checkoutUrl) {
           window.location.href = checkout.data.checkoutUrl;
           return;
@@ -1349,6 +1355,55 @@ export default function Create() {
           </div>
           <h1 className="text-4xl font-bold tracking-tight">My Skins</h1>
           <p data-testid="create-tagline" className="text-lg text-slate-300">{t.tagline}</p>
+          <div className="flex flex-wrap justify-center gap-2 pt-2">
+            <button
+              type="button"
+              className="rounded-lg border border-slate-700 px-3 py-1 text-sm"
+              onClick={async () => {
+                const canvasData = JSON.stringify({ prompt, generationMode });
+                const created = await apiPost<{ id?: string }>("/projects", { title: prompt || "My Skins project", type: "shirt", isAiGenerated: true });
+                if (created.status === 401) {
+                  window.location.href = `${API_BASE}/auth/roblox/login?returnTo=/studio`;
+                  return;
+                }
+                if (created.data.id) {
+                  await fetch(`${API_BASE}/projects/${created.data.id}`, {
+                    method: "PATCH",
+                    credentials: "include",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ canvasData, title: prompt || "My Skins project" }),
+                  });
+                  setUploadStatus("Project saved.");
+                }
+              }}
+            >
+              Save project
+            </button>
+            <button
+              type="button"
+              className="rounded-lg border border-slate-700 px-3 py-1 text-sm"
+              onClick={async () => {
+                const listed = await fetch(`${API_BASE}/projects`, { credentials: "include" });
+                if (listed.status === 401) {
+                  window.location.href = `${API_BASE}/auth/roblox/login?returnTo=/studio`;
+                  return;
+                }
+                const data = await listed.json() as { projects?: Array<{ canvasData?: string | null }> };
+                const latest = data.projects?.[0];
+                if (latest?.canvasData) {
+                  try {
+                    const parsed = JSON.parse(latest.canvasData) as { prompt?: string };
+                    if (parsed.prompt) setPrompt(parsed.prompt);
+                    setUploadStatus("Project loaded.");
+                  } catch {
+                    setUploadStatus(t.genericFail);
+                  }
+                }
+              }}
+            >
+              Load latest project
+            </button>
+          </div>
         </header>
 
         <section className="w-full">

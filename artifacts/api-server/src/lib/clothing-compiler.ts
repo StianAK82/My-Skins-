@@ -1,7 +1,7 @@
 import { createHash } from "crypto";
 import { createCanvas, loadImage, type SKRSContext2D, type Image } from "@napi-rs/canvas";
 import type { UniversalOutfitSpec } from "./universal-outfit";
-import { REQUIRED_COVERAGE_ZONES, TEMPLATE_SIZE, TEMPLATE_ZONES, type TemplateType, type ZoneRect } from "./clothing-templates";
+import { OFFICIAL_PANELS, REQUIRED_COVERAGE_ZONES, TEMPLATE_SIZE, TEMPLATE_ZONES, facesForZone, type TemplateType, type ZoneRect } from "./clothing-templates";
 
 export const PIPELINE_VERSION = "classic-clothing/1";
 export const COMPILER_VERSION = "compiler/1.0.0";
@@ -139,12 +139,12 @@ function withZoneClip(ctx: SKRSContext2D, zone: ZoneRect, draw: () => void) {
 }
 
 function drawZoneColor(ctx: SKRSContext2D, template: TemplateType, layer: DesignLayer) {
-  const zone = TEMPLATE_ZONES[template][layer.zone];
-  if (!zone) return;
+  const faces = facesForZone(template, layer.zone);
+  if (faces.length === 0) return;
   ctx.save();
   ctx.globalAlpha = layer.transform.opacity;
   ctx.fillStyle = layer.color ?? "#64748b";
-  ctx.fillRect(zone.left, zone.top, zone.width, zone.height);
+  for (const zone of faces) ctx.fillRect(zone.left, zone.top, zone.width, zone.height);
   ctx.restore();
 }
 
@@ -327,7 +327,9 @@ export async function compileClassicClothing(spec: ClothingSpec): Promise<Compil
 
   ctx.clearRect(0, 0, width, height);
   ctx.fillStyle = spec.design.baseColor ?? "#0f172a";
-  ctx.fillRect(0, 0, width, height);
+  for (const panel of OFFICIAL_PANELS[spec.type]) {
+    ctx.fillRect(panel.left, panel.top, panel.width, panel.height);
+  }
 
   for (const layer of spec.design.layers) {
     if (!isExportableLayer(layer)) continue;

@@ -3,11 +3,12 @@
 // manual picker fallback; the choice is remembered in localStorage.
 // To add a language: add its code to LANGS and a full Dict below.
 
-export type Lang = "no" | "en";
+export type Lang = "no" | "en" | "es";
 
 export const LANGS: Array<{ code: Lang; flag: string; label: string }> = [
   { code: "no", flag: "🇳🇴", label: "Norsk" },
   { code: "en", flag: "🇬🇧", label: "English" },
+  { code: "es", flag: "🇪🇸", label: "Español" },
 ];
 
 const LANG_KEY = "mySkins.lang";
@@ -21,6 +22,7 @@ export function detectLang(): Lang {
   }
   const nav = (navigator.language || "").toLowerCase();
   if (nav.startsWith("no") || nav.startsWith("nb") || nav.startsWith("nn")) return "no";
+  if (nav.startsWith("es")) return "es";
   return LANGS.some((l) => nav.startsWith(l.code)) ? (nav.slice(0, 2) as Lang) : "en";
 }
 
@@ -350,7 +352,16 @@ const en: Dict = {
   genericFail: "Something went wrong. Please try again.",
 };
 
-const DICTS: Record<Lang, Dict> = { no, en };
+const es: Dict = {
+  ...en,
+  tagline: "Toca una imagen y creamos tu skin.",
+  loginWithRoblox: "Entrar con Roblox (enviar skins a tu cuenta)",
+  sendToRoblox: "¡Enviar a Roblox!",
+  createButton: "Crear skin",
+  logout: "Salir",
+};
+
+const DICTS: Record<Lang, Dict> = { no, en, es };
 
 export function getDict(lang: Lang): Dict {
   return DICTS[lang] ?? DICTS.no;

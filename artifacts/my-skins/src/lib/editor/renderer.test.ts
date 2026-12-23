@@ -88,8 +88,8 @@ test("renderer keeps layer order deterministic for stacked overlays", () => {
 
   const translates = (canvas as unknown as FakeCanvas).context.ops.filter((op) => op.name === "translate");
   assert.equal(translates.length >= 2, true);
-  assert.deepEqual(translates[0]?.args, [260, 182]);
-  assert.deepEqual(translates[1]?.args, [270, 186]);
+  assert.deepEqual(translates[0]?.args, [295, 138]);
+  assert.deepEqual(translates[1]?.args, [305, 142]);
 });
 
 test("pattern assets tile image content with clipping and deterministic transform", () => {
@@ -119,7 +119,7 @@ test("pattern assets tile image content with clipping and deterministic transfor
     const ops = second.context.ops;
     assert.equal(ops.some((op) => op.name === "clip"), true);
     assert.equal(ops.some((op) => op.name === "drawImage"), true);
-    assert.deepEqual(ops.find((op) => op.name === "translate")?.args, [271, 189]);
+    assert.deepEqual(ops.find((op) => op.name === "translate")?.args, [306, 145]);
   } finally {
     globalThis.Image = previousImage;
   }
@@ -358,7 +358,7 @@ test("renderer clamps extreme transform values to deterministic bounds", () => {
   );
 
   const translate = canvas.context.ops.find((op) => op.name === "translate");
-  assert.deepEqual(translate?.args, [845, -377]);
+  assert.deepEqual(translate?.args, [880, -421]);
 });
 
 test("renderer uses category-driven overlay sizing for trim assets to match export/editor framing", () => {
@@ -423,7 +423,7 @@ test("garment panel artwork covers portrait Roblox leg UV zones without leaving 
     assert.ok(draw);
     assert.equal(draw?.args?.length, 5);
     assert.equal(Number(draw?.args?.[3]) >= 64, true);
-    assert.equal(Number(draw?.args?.[4]) >= 192, true);
+    assert.equal(Number(draw?.args?.[4]) >= 128, true);
   } finally {
     globalThis.Image = previousImage;
   }

@@ -1,3 +1,5 @@
+import path from "node:path";
+import { existsSync } from "node:fs";
 import express, { type Express } from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
@@ -30,10 +32,34 @@ app.use(
 app.use(cors({ credentials: true, origin: true }));
 app.use(cookieParser());
 app.use("/api/payments/webhook", express.raw({ type: "application/json" }));
-app.use(express.json({ limit: "10mb" }));
+app.use((req, res, next) => {
+  if (req.path === "/api/payments/webhook") {
+    next();
+    return;
+  }
+  express.json({ limit: "10mb" })(req, res, next);
+});
 app.use(express.urlencoded({ extended: true }));
 app.use(authMiddleware);
 
 app.use("/api", router);
+
+const frontendDir = [
+  process.env.FRONTEND_DIST,
+  path.resolve(process.cwd(), "artifacts/my-skins/dist/public"),
+  path.resolve(process.cwd(), "../my-skins/dist/public"),
+  path.resolve(process.cwd(), "dist/public"),
+].find((dir) => dir && existsSync(dir));
+
+if (frontendDir) {
+  app.use(express.static(frontendDir));
+  app.use((req, res, next) => {
+    if (req.method !== "GET" || req.path.startsWith("/api")) {
+      next();
+      return;
+    }
+    res.sendFile(path.join(frontendDir, "index.html"));
+  });
+}
 
 export default app;

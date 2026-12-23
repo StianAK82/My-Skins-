@@ -26,6 +26,7 @@ import {
   EntitlementError,
   generationEntitlements,
 } from "../lib/generation-entitlements";
+import { assertGenerationAllowance, ensureMonthlyPlanCredits, recordGeneration } from "../lib/plan-usage";
 import {
   buildGarmentArtworkPrompt,
   garmentArtworkZoneSchema,
@@ -109,6 +110,21 @@ router.post("/ai/generate", async (req, res): Promise<void> => {
 
   try {
     await generationEntitlements.ensureFreeFirstEntitlement(getUserId(req));
+    await ensureMonthlyPlanCredits(getUserId(req));
+    const allowance = await assertGenerationAllowance(getUserId(req));
+    if (!allowance.ok) {
+      res.status(402).json({
+        code: "NO_GENERATION_CREDITS",
+        requestId,
+        generationId: parsed.data.generationId,
+        stage: "plan_limit",
+        retryable: false,
+        message: "You have used this month's AI generations. Upgrade to Premium for more.",
+        diagnosticCode: "MONTHLY_GENERATION_LIMIT",
+        snapshot: allowance.snapshot,
+      });
+      return;
+    }
     const reservation = await generationEntitlements.reserveGenerationCredit({
       userId: getUserId(req),
       clientRequestId: parsed.data.clientRequestId,
@@ -145,11 +161,17 @@ router.post("/ai/generate", async (req, res): Promise<void> => {
         );
       return;
     }
-    const result = await aiGenerationService.generateDesign(
-      getUserId(req),
-      parsed.data,
-      parsed.data.generationId,
-    );
+    const result = process.env.OPENAI_API_KEY?.trim()
+      ? await aiGenerationService.generateDesign(
+          getUserId(req),
+          parsed.data,
+          parsed.data.generationId,
+        )
+      : (await import("../lib/demo-generation")).buildDemoGeneration({
+          prompt: parsed.data.prompt,
+          generationId: parsed.data.generationId!,
+          itemType: parsed.data.itemType,
+        });
     if (result.finalSkinStatus === "UNSUPPORTED") {
       await generationEntitlements.releaseGenerationCredit(
         getUserId(req),
@@ -168,6 +190,7 @@ router.post("/ai/generate", async (req, res): Promise<void> => {
       parsed.data.generationId,
       response,
     );
+    await recordGeneration(getUserId(req)).catch(() => undefined);
     res.json(response);
   } catch (err) {
     if (err instanceof EntitlementError) {
