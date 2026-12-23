@@ -1,21 +1,147 @@
 {
-  "instructions": "Populate output fields only from real live runs; never fabricate results. Scores are integers 1-5 and average excludes null textAccuracy.",
+  "version": 3,
+  "instructions": "Fixed quality test package. Populate output fields only from real live runs with OPENAI_API_KEY; never fabricate results. Run the dry-run first: `pnpm --filter @workspace/api-server run test:quality -- --dry-run` (works without a key). Scores are integers 1-5 and average excludes null textAccuracy. Free-text cases (productKind=free_item) must be classified by code into the honest export route; classic routes compile into the official template, design_sheet_3d cases produce a downloadable realistic design sheet and are never marked as a classic Roblox upload.",
+  "avatarChoices": [
+    { "bodyType": "blocky", "label": "Blocky R6/R15", "skinTone": "#f1c27d" },
+    { "bodyType": "slender", "label": "Slender", "skinTone": "#e0ac69" },
+    { "bodyType": "stocky", "label": "Stocky", "skinTone": "#8d5524" }
+  ],
   "cases": [
-    { "id": "shirt-01", "garmentType": "shirt", "requiredZones": ["front", "back", "left_sleeve", "right_sleeve"], "prompt": "White heavyweight cotton zip hoodie with silver zipper, white drawstrings, kangaroo pockets, ribbed cuffs, visible seams, realistic folds and soft grey shadows." },
-    { "id": "shirt-02", "garmentType": "shirt", "requiredZones": ["front", "back", "left_sleeve", "right_sleeve"], "prompt": "Black denim jacket with silver buttons, structured collar, chest pockets, contrast stitching, faded seams and natural folds." },
-    { "id": "shirt-03", "garmentType": "shirt", "requiredZones": ["front", "back", "left_sleeve", "right_sleeve"], "prompt": "Pastel pink knitted sweater with ribbed collar and cuffs, visible knit texture, soft folds and a small embroidered heart on the chest." },
-    { "id": "shirt-04", "garmentType": "shirt", "requiredZones": ["front", "back", "left_sleeve", "right_sleeve"], "prompt": "Red football jersey with white shoulder panels, breathable sports fabric, clean seams, sleeve cuffs and number 10 on the back." },
-    { "id": "shirt-05", "garmentType": "shirt", "requiredZones": ["front", "back", "left_sleeve", "right_sleeve"], "prompt": "Dark brown leather jacket with structured collar, metal zipper, side pockets, stitched panels and subtle leather highlights." },
-    { "id": "pants-01", "garmentType": "pants", "requiredZones": ["left_leg_front", "right_leg_front", "left_leg_back", "right_leg_back"], "prompt": "Dark grey cargo trousers with belt loops, large side pockets, reinforced knees, visible seams and natural wrinkles." },
-    { "id": "pants-02", "garmentType": "pants", "requiredZones": ["left_leg_front", "right_leg_front", "left_leg_back", "right_leg_back"], "prompt": "Blue denim jeans with waistband, belt loops, front pockets, back pockets, contrast stitching and subtle faded areas." },
-    { "id": "pants-03", "garmentType": "pants", "requiredZones": ["left_leg_front", "right_leg_front", "left_leg_back", "right_leg_back"], "prompt": "Black tracksuit trousers with elastic waistband, side stripes, zip pockets and lightweight sports fabric." }
+    {
+      "id": "shirt-01", "productKind": "classic_shirt", "garmentType": "shirt",
+      "bodyType": "blocky", "skinTone": "#f1c27d", "exportable": true, "expectsText": false,
+      "requiredZones": ["front", "back", "left_sleeve", "right_sleeve"],
+      "prompt": "White heavyweight cotton zip hoodie with silver zipper, white drawstrings, kangaroo pockets, ribbed cuffs, visible seams, realistic folds and soft grey shadows."
+    },
+    {
+      "id": "shirt-02", "productKind": "classic_shirt", "garmentType": "shirt",
+      "bodyType": "slender", "skinTone": "#e0ac69", "exportable": true, "expectsText": false,
+      "requiredZones": ["front", "back", "left_sleeve", "right_sleeve"],
+      "prompt": "Black denim jacket with silver buttons, structured collar, chest pockets, contrast stitching, faded seams and natural folds."
+    },
+    {
+      "id": "shirt-03", "productKind": "classic_shirt", "garmentType": "shirt",
+      "bodyType": "blocky", "skinTone": "#ffdbac", "exportable": true, "expectsText": false,
+      "requiredZones": ["front", "back", "left_sleeve", "right_sleeve"],
+      "prompt": "Pastel pink knitted sweater with ribbed collar and cuffs, visible knit texture, soft folds and a small embroidered heart on the chest."
+    },
+    {
+      "id": "shirt-04", "productKind": "classic_shirt", "garmentType": "shirt",
+      "bodyType": "slender", "skinTone": "#c68642", "exportable": true, "expectsText": true,
+      "requiredZones": ["front", "back", "left_sleeve", "right_sleeve"],
+      "prompt": "Red football jersey with white shoulder panels, breathable sports fabric, clean seams, sleeve cuffs and the number 10 printed on the back."
+    },
+    {
+      "id": "shirt-05", "productKind": "classic_shirt", "garmentType": "shirt",
+      "bodyType": "stocky", "skinTone": "#8d5524", "exportable": true, "expectsText": false,
+      "requiredZones": ["front", "back", "left_sleeve", "right_sleeve"],
+      "prompt": "Dark brown leather jacket with structured collar, metal zipper, side pockets, stitched panels and subtle leather highlights."
+    },
+    {
+      "id": "shirt-06", "productKind": "classic_shirt", "garmentType": "fantasy",
+      "bodyType": "stocky", "skinTone": "#f1c27d", "exportable": true, "expectsText": false,
+      "requiredZones": ["front", "back", "left_sleeve", "right_sleeve"],
+      "prompt": "An original fantasy ranger tunic in deep forest green with golden leaf embroidery, leather shoulder panels, a glowing emerald leaf emblem on the chest and a flowing leaf pattern on the back."
+    },
+    {
+      "id": "pants-01", "productKind": "classic_pants", "garmentType": "pants",
+      "bodyType": "stocky", "skinTone": "#8d5524", "exportable": true, "expectsText": false,
+      "requiredZones": ["left_leg_front", "right_leg_front", "left_leg_back", "right_leg_back"],
+      "prompt": "Dark grey cargo trousers with belt loops, large side pockets, reinforced knees, visible seams and natural wrinkles."
+    },
+    {
+      "id": "pants-02", "productKind": "classic_pants", "garmentType": "pants",
+      "bodyType": "slender", "skinTone": "#e0ac69", "exportable": true, "expectsText": false,
+      "requiredZones": ["left_leg_front", "right_leg_front", "left_leg_back", "right_leg_back"],
+      "prompt": "Blue denim jeans with waistband, belt loops, front pockets, back pockets, contrast stitching and subtle faded areas."
+    },
+    {
+      "id": "pants-03", "productKind": "classic_pants", "garmentType": "pants",
+      "bodyType": "blocky", "skinTone": "#f1c27d", "exportable": true, "expectsText": false,
+      "requiredZones": ["left_leg_front", "right_leg_front", "left_leg_back", "right_leg_back"],
+      "prompt": "Black tracksuit trousers with elastic waistband, side stripes, zip pockets and lightweight sports fabric."
+    },
+    {
+      "id": "tshirt-01", "productKind": "tshirt_motif", "garmentType": "tshirt",
+      "bodyType": "blocky", "skinTone": "#ffdbac", "exportable": true, "expectsText": false,
+      "requiredZones": ["front"],
+      "prompt": "One original smiling cartoon star mascot with a tiny rocket backpack, bold outlines, bright yellow and blue colors, isolated on a transparent background for a T-shirt front."
+    },
+    {
+      "id": "tshirt-02", "productKind": "tshirt_motif", "garmentType": "tshirt",
+      "bodyType": "slender", "skinTone": "#c68642", "exportable": true, "expectsText": true,
+      "requiredZones": ["front"],
+      "prompt": "One original athletic emblem: a leaping fox head above the text “TEAM FOX”, clean bold shapes, orange and navy, isolated on a transparent background for a T-shirt front."
+    },
+    {
+      "id": "accessory-01", "productKind": "accessory", "garmentType": "accessory",
+      "bodyType": "blocky", "skinTone": "#f1c27d", "exportable": false, "expectsText": false,
+      "requiredZones": [],
+      "prompt": "A pair of glowing silver angel wings and a golden halo for the avatar."
+    },
+    {
+      "id": "free-01", "productKind": "free_item", "garmentType": "equipment",
+      "itemDescription": "refleksvest", "expectedRoute": "classic_shirt",
+      "bodyType": "slender", "skinTone": "#e0ac69", "exportable": true, "expectsText": false,
+      "requiredZones": ["front", "back", "left_sleeve", "right_sleeve"],
+      "prompt": "Neon pink and orange reflective safety vest with two wide silver reflective bands around the torso and shoulders, a sturdy front zipper, a small clear ID pocket on the chest and a dark work shirt underneath."
+    },
+    {
+      "id": "free-02", "productKind": "free_item", "garmentType": "equipment",
+      "itemDescription": "ryggsekk", "expectedRoute": "design_sheet_3d",
+      "bodyType": "blocky", "skinTone": "#f1c27d", "exportable": false, "expectsText": false,
+      "requiredZones": [],
+      "prompt": "Rugged school backpack in deep blue and orange ripstop with a padded back panel, two adjustable shoulder straps, a main zip compartment, a front zip pocket with reflective strip, a side bottle pocket and a small plain woven label patch on the front."
+    },
+    {
+      "id": "free-03", "productKind": "free_item", "garmentType": "equipment",
+      "itemDescription": "kokkehatt", "expectedRoute": "design_sheet_3d",
+      "bodyType": "stocky", "skinTone": "#8d5524", "exportable": false, "expectsText": false,
+      "requiredZones": [],
+      "prompt": "Tall white chef hat (toque) with a pleated puffy top, a structured band with a subtle red and gold trim, clean cotton texture and visible stitched seams."
+    },
+    {
+      "id": "free-04", "productKind": "free_item", "garmentType": "equipment",
+      "itemDescription": "arbeidsbukse", "expectedRoute": "classic_pants",
+      "bodyType": "stocky", "skinTone": "#8d5524", "exportable": true, "expectsText": false,
+      "requiredZones": ["left_leg_front", "right_leg_front", "left_leg_back", "right_leg_back"],
+      "prompt": "Navy blue work trousers with reinforced knee panels, a hammer loop on the side, two large thigh pockets with flaps, reflective piping on the back pockets and a sturdy waistband with belt loops."
+    }
   ],
   "resultTemplate": {
-    "originalPrompt": null, "enhancedInternalPrompt": null, "finalImagePrompt": null,
-    "rawImageModelResult": null, "finalPng": null, "frontScreenshot": null,
-    "backScreenshot": null, "generationTimeMs": null, "retryCount": null,
+    "caseId": null,
+    "productKind": null,
+    "itemDescription": null,
+    "itemBlueprint": null,
+    "exportRoute": null,
+    "exportPathNote": null,
+    "avatar": { "bodyType": null, "skinTone": null },
+    "originalPrompt": null,
+    "interpretedIntent": null,
+    "concepts": [],
+    "finalists": [],
+    "selectedConcept": null,
+    "panelFiles": {},
+    "finalPng": null,
+    "finalPngSha256": null,
+    "finalPngWidth": null,
+    "finalPngHeight": null,
+    "technicalChecks": { "templateSizeOk": null, "allSurfacesFilled": null, "noCopiedSurfaces": null, "pngFormatOk": null },
+    "avatarViews": { "front": null, "side": null, "back": null, "front_45": null, "back_45": null },
+    "visualReviewRounds": [],
+    "finalTechnicalStatus": null,
+    "finalVisualStatus": null,
+    "exportAllowed": false,
+    "imageCalls": null,
+    "generationTimeMs": null,
+    "retryCount": null,
     "modelMetadata": null,
-    "scores": { "realism": null, "correctUvPlacement": null, "frontBackConsistency": null, "sleeveOrLegConsistency": null, "fabricDetail": null, "garmentConstruction": null, "textAccuracy": null, "overallUsability": null },
-    "average": null, "visibleProblems": []
+    "scores": {
+      "realism": null, "correctUvPlacement": null, "frontBackConsistency": null, "sleeveOrLegConsistency": null,
+      "fabricDetail": null, "garmentConstruction": null, "textAccuracy": null, "overallUsability": null
+    },
+    "average": null,
+    "visibleProblems": [],
+    "notes": []
   }
 }

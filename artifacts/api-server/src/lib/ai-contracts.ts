@@ -3,6 +3,13 @@ import { z } from "zod";
 export const itemTypeSchema = z.enum(["classic_shirt", "classic_pants"]);
 export const aiLifecycleStatusSchema = z.enum(["queued", "processing", "completed", "degraded", "failed"]);
 
+// Product the child picked in the app. classic_shirt / classic_pants / tshirt_motif
+// are real 2D Roblox products; accessory is an honest preview-only workflow;
+// free_item lets the child write ANY piece of clothing or equipment in free text
+// (the export route is classified from that text, see lib/product-route).
+export const aiProductKindSchema = z.enum(["classic_shirt", "classic_pants", "tshirt_motif", "accessory", "free_item"]);
+export const avatarBodyTypeSchema = z.enum(["blocky", "slender", "stocky"]);
+
 const hexColorSchema = z.string().regex(/^#[0-9A-Fa-f]{6}$/);
 
 export const moduleTypeSchema = z.enum([
@@ -199,7 +206,14 @@ export const aiGenerateRequestSchema = z.object({
   generationId: z.string().regex(/^[A-Za-z0-9:_-]{8,200}$/).optional(),
   idempotencyKey: z.string().regex(/^[A-Za-z0-9:_-]{8,200}$/).optional(),
   requestedMode: z.enum(["2D", "3D"]).optional(),
-}).strict();
+  productKind: aiProductKindSchema.optional(),
+  // Free-text item for productKind=free_item (for example «refleksvest», «ryggsekk», «kokkehatt»).
+  itemDescription: z.string().min(1).max(200).optional(),
+  avatar: z.object({ bodyType: avatarBodyTypeSchema, skinTone: hexColorSchema }).strict().optional(),
+}).strict().superRefine((request, ctx) => {
+  if (request.productKind === "free_item" && !request.itemDescription?.trim())
+    ctx.addIssue({ code: "custom", path: ["itemDescription"], message: "Write what you want to make" });
+});
 
 export const stylizedOutfitPieceSchema = z.object({
   name: z.string().min(1),
