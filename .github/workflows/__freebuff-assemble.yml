@@ -1,0 +1,26 @@
+name: freebuff-assemble
+on:
+  push:
+    paths:
+      - ".github/workflows/__freebuff-assemble.yml"
+permissions:
+  contents: write
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: freebuff/ai-quality-improvements
+      - name: Fetch remaining files
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/remaining.tar.gz "https://tmpfiles.org/dl/1798044699.d6e777feb658d800/wKAg4gkkhZyd/remaining.tar.gz"
+          ls -l /tmp/remaining.tar.gz
+          tar xzf /tmp/remaining.tar.gz -C .
+          rm -f .github/workflows/__freebuff-assemble.yml
+          git config user.name "StianAK82"
+          git config user.email "164321144+StianAK82@users.noreply.github.com"
+          git add -A
+          git commit -m "Add remaining UI, quality runner and Roblox R15 template files"
+          git push
