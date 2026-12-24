@@ -108,6 +108,7 @@ export type Dict = {
   sendingDirect: string;
   sendingToPayment: string;
   cantStartPayment: string;
+  premiumSoon: string;
   genericFail: string;
   // 2D/3D delivery choice + parent guide for the 3D route.
   glbButton: string;
@@ -205,7 +206,7 @@ const no: Dict = {
   logout: "Logg ut",
   loginWithRoblox: "Logg inn med Roblox (send skins rett til kontoen din)",
   creditsLeft: (n) => `⭐ ${n} opplastinger igjen`,
-  priceInfo: "Gratis: 3 AI-lag og 2 opplastinger i måneden. Premium er 99 kr i måneden.",
+  priceInfo: "Gratis: 3 AI-lag og 2 opplastinger i måneden. Premium kommer snart.",
   redownload: "📥 Last ned filene på nytt (gratis – du har allerede betalt)",
   tapHint: "Trykk på et bilde øverst for å lage skinnet ditt!",
   reviseTitle: "🪄 Vil du endre noe? Skriv det her – resten beholdes!",
@@ -218,6 +219,7 @@ const no: Dict = {
   sendingDirect: "Sender antrekket rett til Roblox-kontoen din…",
   sendingToPayment: "Sender deg til Premium-betaling. En voksen fullfører.",
   cantStartPayment: "Kunne ikke starte betaling. Prøv igjen.",
+  premiumSoon: "Premium kommer snart. En voksen kan betale når kassen er klar.",
   genericFail: "Noe gikk galt. Prøv igjen.",
   glbButton: "Last ned som 3D-fil (gratis)",
   glbHint: "3D-forhåndsvisning for foreldre med Roblox Studio – ikke kontrollert for Roblox-opplasting ennå",
@@ -320,7 +322,7 @@ const en: Dict = {
   logout: "Log out",
   loginWithRoblox: "Log in with Roblox (send skins straight to your account)",
   creditsLeft: (n) => `⭐ ${n} uploads left`,
-  priceInfo: "Free: 3 AI makes and 2 uploads a month. Premium is 99 NOK a month.",
+  priceInfo: "Free: 3 AI makes and 2 uploads a month. Premium is coming soon.",
   redownload: "📥 Download the files again (free – you already paid)",
   tapHint: "Tap a picture at the top to make your skin!",
   reviseTitle: "🪄 Want to change something? Write it here – the rest stays!",
@@ -349,6 +351,7 @@ const en: Dict = {
   guideClose: "Close",
   guideDownloadAgain: "📥 Download the 3D file again",
   cantStartPayment: "Couldn't start payment. Please try again.",
+  premiumSoon: "Premium is coming soon. A grown-up can pay when checkout is ready.",
   genericFail: "Something went wrong. Please try again.",
 };
 
@@ -359,6 +362,9 @@ const es: Dict = {
   sendToRoblox: "¡Enviar a Roblox!",
   createButton: "Crear skin",
   logout: "Salir",
+  priceInfo: "Gratis: 3 creaciones con IA y 2 subidas al mes. Premium llega pronto.",
+  cantStartPayment: "No se pudo iniciar el pago. Inténtalo de nuevo.",
+  premiumSoon: "Premium llega pronto. Una persona adulta podrá pagar cuando el cobro esté listo.",
 };
 
 const DICTS: Record<Lang, Dict> = { no, en, es };

@@ -24,17 +24,17 @@ export default function Account() {
             <p>AI generations left: {state.usage?.generationsRemaining ?? 0}</p>
             <p>Uploads left: {state.usage?.uploadsRemaining ?? 0}</p>
             <div className="flex gap-3">
+              {state.stripeConfigured ? (
               <button
                 type="button"
                 className="rounded-xl bg-emerald-500 px-4 py-2 font-semibold text-slate-950"
-                onClick={async () => {
-                  const res = await fetch("/api/payments/create-checkout-session", { method: "POST", credentials: "include" });
-                  const data = await res.json();
-                  if (data.checkoutUrl) window.location.href = data.checkoutUrl;
-                }}
+                onClick={() => { window.location.href = "/parent-pay"; }}
               >
                 {t.upgrade}
               </button>
+              ) : (
+                <p className="rounded-xl border border-amber-400/40 bg-amber-400/10 px-4 py-2 text-amber-100">{t.premiumSoon}</p>
+              )}
               <button
                 type="button"
                 className="rounded-xl border border-slate-700 px-4 py-2"

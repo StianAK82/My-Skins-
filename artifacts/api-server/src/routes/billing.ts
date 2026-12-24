@@ -10,6 +10,7 @@ router.get("/billing/catalog", (_req, res) => {
   res.json({
     currency: "nok",
     demoMode: isDemoMode() || !stripeConfigured(),
+    paymentsReady: stripeConfigured(),
     plans: [
       {
         id: "free",

@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
+import { Link } from "wouter";
 import { SiteHeader } from "@/components/SiteHeader";
 import { detectSiteLang, siteCopy } from "@/lib/site-copy";
 
 type Catalog = {
   demoMode: boolean;
+  paymentsReady?: boolean;
   plans: Array<{ id: string; name: string; priceNok: number; generationsPerMonth: number; uploadsPerMonth: number }>;
 };
 
@@ -14,6 +16,7 @@ export default function Pricing() {
     void fetch("/api/billing/catalog").then((res) => res.json()).then(setCatalog).catch(() => undefined);
   }, []);
   const premium = catalog?.plans.find((plan) => plan.id === "premium");
+  const paymentsReady = catalog?.paymentsReady === true;
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
       <SiteHeader />
@@ -27,18 +30,16 @@ export default function Pricing() {
           <h2 className="text-2xl font-bold">{t.premiumTitle}</h2>
           <p className="mt-2 text-3xl font-semibold">{premium?.priceNok ?? 99} NOK <span className="text-base font-normal text-slate-400">{t.month}</span></p>
           <p className="mt-4 text-slate-300">{t.premiumBody}</p>
-          <button
-            type="button"
-            className="mt-6 rounded-xl bg-emerald-500 px-4 py-2 font-semibold text-slate-950"
-            onClick={async () => {
-              const res = await fetch("/api/payments/create-checkout-session", { method: "POST", credentials: "include" });
-              const data = await res.json();
-              if (data.checkoutUrl) window.location.href = data.checkoutUrl;
-              else window.location.href = "/api/auth/roblox/login?returnTo=/pricing";
-            }}
-          >
-            {t.upgrade}
-          </button>
+          {paymentsReady ? (
+            <Link href="/parent-pay" className="mt-6 inline-flex rounded-xl bg-emerald-500 px-4 py-2 font-semibold text-slate-950">
+              {t.upgrade}
+            </Link>
+          ) : (
+            <div className="mt-6 rounded-xl border border-amber-400/40 bg-amber-400/10 p-4">
+              <p className="font-semibold text-amber-200">{t.premiumSoon}</p>
+              <p className="mt-2 text-sm text-amber-100/90">{t.premiumSoonBody}</p>
+            </div>
+          )}
         </section>
         <p className="md:col-span-2 text-sm text-slate-400">{t.robloxNote}</p>
         {catalog?.demoMode ? <p className="md:col-span-2 text-sm text-amber-300">{t.demoBanner}</p> : null}

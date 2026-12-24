@@ -45,7 +45,7 @@ Current selling rules shown to families:
 - Upload fees are generally not refunded if moderation rejects the item.
 - Publishing and keeping an item on sale requires Roblox Plus or Premium 1000/2200.
 - Upload is not publication or sale. Moderation can reject an asset after upload.
-- Payments are parent-facing. Checkout asks for a parent email. Until Stripe keys exist, Premium activates in demo mode.
+- Payments are parent-facing. Checkout asks for a parent email. Until Stripe keys exist, Premium stays closed and the app says it is coming soon.
 
 ## Required secrets
 

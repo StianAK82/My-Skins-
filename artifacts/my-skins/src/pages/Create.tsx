@@ -1312,7 +1312,7 @@ export default function Create() {
           }
         }
         setUploadStatus(t.sendingToPayment);
-        const checkout = await apiPost<{ checkoutUrl?: string; error?: string }>("/payments/create-checkout-session");
+        const checkout = await apiPost<{ checkoutUrl?: string; error?: string; comingSoon?: boolean }>("/payments/create-checkout-session");
         if (checkout.status === 401) {
           window.location.href = `${API_BASE}/auth/roblox/login?returnTo=/pricing`;
           return;
@@ -1321,7 +1321,7 @@ export default function Create() {
           window.location.href = checkout.data.checkoutUrl;
           return;
         }
-        setUploadStatus(checkout.data.error ?? t.cantStartPayment);
+        setUploadStatus(checkout.data.comingSoon ? t.premiumSoon : (checkout.data.error ?? t.cantStartPayment));
         return;
       }
 

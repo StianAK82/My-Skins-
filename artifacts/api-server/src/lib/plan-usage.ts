@@ -12,19 +12,16 @@ export function periodEnd(now = new Date()): Date {
 }
 
 export async function getUserPlan(userId: string): Promise<PlanName> {
-  const result = await pool.query<{ status: string; plan: string | null }>(
-    `select status, plan from billing_subscriptions
+  const result = await pool.query<{ status: string; plan: string | null; provider: string | null }>(
+    `select status, plan, provider from billing_subscriptions
      where user_id=$1 and status in ('active','trialing','past_due')
+       and coalesce(provider, 'stripe') <> 'demo'
      order by created_at desc limit 1`,
     [userId],
   );
   const row = result.rows[0];
   if (row && (row.plan === "premium" || row.plan === "pro")) return "premium";
-  const profile = await pool.query<{ plan: string }>(
-    "select plan from user_profiles where user_id=$1",
-    [userId],
-  );
-  return profile.rows[0]?.plan === "premium" || profile.rows[0]?.plan === "pro" ? "premium" : "free";
+  return "free";
 }
 
 export async function getMonthlyUsage(userId: string, period = currentPeriod()) {

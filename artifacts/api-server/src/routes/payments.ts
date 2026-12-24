@@ -142,23 +142,16 @@ router.post("/payments/create-checkout-session", async (req: Request, res: Respo
     res.status(401).json({ error: "Sign in to upgrade." });
     return;
   }
+  if (!stripeConfigured()) {
+    res.status(503).json({
+      error: "Premium is coming soon. A grown-up can pay when checkout is ready.",
+      comingSoon: true,
+    });
+    return;
+  }
   const parentEmail = typeof req.body?.parentEmail === "string" ? req.body.parentEmail.trim().toLowerCase() : "";
   if (!parentEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(parentEmail)) {
     res.status(400).json({ error: "A parent email is required for checkout." });
-    return;
-  }
-  if (!stripeConfigured()) {
-    await pool.query(
-      `insert into billing_subscriptions(id, user_id, provider_subscription_id, status, plan, provider, current_period_end)
-       values ($1,$2,$3,'active','premium','demo', now() + interval '30 days')
-       on conflict (provider_subscription_id) do update set status='active'`,
-      [`demo-${req.user.id}`, req.user.id, `demo-sub-${req.user.id}`],
-    );
-    await db
-      .insert(userProfilesTable)
-      .values({ userId: req.user.id, plan: "premium" })
-      .onConflictDoUpdate({ target: userProfilesTable.userId, set: { plan: "premium" } });
-    res.json({ checkoutUrl: `${appBaseUrl(req)}/account?demoPremium=1`, demo: true });
     return;
   }
   try {
@@ -192,7 +185,10 @@ router.post("/payments/create-portal-session", async (req: Request, res: Respons
     return;
   }
   if (!stripeConfigured()) {
-    res.json({ portalUrl: `${appBaseUrl(req)}/account`, demo: true });
+    res.status(503).json({
+      error: "Premium is coming soon. A grown-up can pay when checkout is ready.",
+      comingSoon: true,
+    });
     return;
   }
   try {
