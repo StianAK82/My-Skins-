@@ -62,6 +62,11 @@ Set these in Grok Build App Secrets. Do not commit values.
 | `STRIPE_PREMIUM_PRICE_ID` | Optional existing monthly NOK Price id |
 | `PREMIUM_PRICE_NOK` | Monthly Premium price in NOK when a Price id is not set (default 99) |
 | `OPENAI_API_KEY` | Server-side OpenAI key for generation |
+| `OPENAI_TEXT_MODEL` | Optional. Defaults to `gpt-5.2` for design and visual review |
+| `OPENAI_CLASSIFY_MODEL` | Optional. Defaults to `gpt-5.4-mini` |
+| `OPENAI_IMAGE_MODEL` | Optional. Defaults to `gpt-image-2.6-sunburst` |
+| `OPENAI_IMAGE_EDIT_MODEL` | Optional. Defaults to `gpt-image-2.6-sunburst` |
+| `OPENAI_SAFETY_MODEL` | Optional. Defaults to `gpt-6.1-terra` for the fail-closed image safety check |
 | `ROBLOX_OPEN_CLOUD_API_KEY` | Optional app-owned Open Cloud key. Customer uploads use the user's OAuth token, not this key. |
 
 `DATABASE_URL` is provided by Grok Build when the app declares Postgres. Session and token-encryption keys are created at runtime and stored in the database.

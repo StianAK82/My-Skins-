@@ -5,6 +5,7 @@ import { randomUUID } from "crypto";
 import { z } from "zod";
 import { toExportJobResponse, type ExportJobRecord } from "../lib/lifecycle";
 import { compileClassicClothing, parseDesignSpec, COMPILER_VERSION, PIPELINE_VERSION } from "../lib/clothing-compiler";
+import { OPENAI_MODELS } from "@workspace/integrations-openai-ai-server";
 import { validateClassicClothing } from "../lib/clothing-validator";
 import { getArtifactStore } from "../lib/artifact-storage";
 import type { TemplateType } from "../lib/clothing-templates";
@@ -143,7 +144,7 @@ router.post("/exports", async (req, res): Promise<void> => {
       artifactClass: compiled.artifactClass,
       pipelineVersion: PIPELINE_VERSION,
       compilerVersion: COMPILER_VERSION,
-      modelVersion: project.isAiGenerated ? "gpt-5.2" : null,
+      modelVersion: project.isAiGenerated ? OPENAI_MODELS.text : null,
       seed: null,
       sha256: compiled.sha256,
       mimeType: compiled.mimeType,

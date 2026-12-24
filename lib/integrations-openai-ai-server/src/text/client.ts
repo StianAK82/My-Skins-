@@ -1,4 +1,5 @@
 import { assertOpenAiConfigured, openai } from "../client";
+import { OPENAI_MODELS } from "../models";
 
 export interface GarmentClassification {
   garmentType: string;
@@ -14,7 +15,7 @@ export interface GarmentClassification {
 export async function classifyGarmentDescription(description: string): Promise<GarmentClassification> {
   assertOpenAiConfigured();
   const response = await openai.chat.completions.create({
-    model: "gpt-5.4-mini",
+    model: OPENAI_MODELS.classify,
     response_format: { type: "json_object" },
     messages: [
       {

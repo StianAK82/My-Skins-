@@ -2,6 +2,7 @@ import fs from "node:fs";
 import { toFile } from "openai";
 import { Buffer } from "node:buffer";
 import { assertOpenAiConfigured, openai } from "../client";
+import { OPENAI_MODELS } from "../models";
 export { openai } from "../client";
 
 export async function generateImageBuffer(
@@ -10,9 +11,10 @@ export async function generateImageBuffer(
 ): Promise<Buffer> {
   assertOpenAiConfigured();
   const response = await openai.images.generate({
-    model: "gpt-image-1",
+    model: OPENAI_MODELS.image,
     prompt,
     size,
+    output_format: "png",
   });
   const base64 = response.data?.[0]?.b64_json ?? "";
   return Buffer.from(base64, "base64");
@@ -33,9 +35,10 @@ export async function editImages(
   );
 
   const response = await openai.images.edit({
-    model: "gpt-image-1",
+    model: OPENAI_MODELS.imageEdit,
     image: images,
     prompt,
+    output_format: "png",
   });
 
   const imageBase64 = response.data?.[0]?.b64_json ?? "";
@@ -48,7 +51,7 @@ export async function editImages(
   return imageBytes;
 }
 
-/** Edit in-memory PNG references with gpt-image-1 at final-art quality. */
+/** Edit in-memory PNG references with the configured GPT Image model at final-art quality. */
 export async function editImageBuffers(
   inputs: Array<{ data: Buffer; filename: string }>,
   prompt: string,
@@ -59,7 +62,7 @@ export async function editImageBuffers(
     toFile(data, filename, { type: "image/png" })
   ));
   const response = await openai.images.edit({
-    model: "gpt-image-1",
+    model: OPENAI_MODELS.imageEdit,
     image: images,
     prompt,
     size: "1536x1024",

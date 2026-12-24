@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { z } from "zod";
-import { openai } from "@workspace/integrations-openai-ai-server";
+import { openai, OPENAI_MODELS } from "@workspace/integrations-openai-ai-server";
 import {
   aiGenerateRequestSchema,
   aiImproveRequestSchema,
@@ -272,7 +272,7 @@ router.post("/ai/visual-review", async (req, res): Promise<void> => {
       return;
     }
     const completion = await openai.chat.completions.create({
-      model: "gpt-5.2",
+      model: OPENAI_MODELS.text,
       max_completion_tokens: 4_096,
       messages: [
         {
@@ -362,7 +362,7 @@ const heroImageRequestSchema = z.object({
     ctx.addIssue({ code: "custom", path: ["zone"], message: "A garment zone is required" });
 });
 
-// Generates the actual artwork described in the prompt (gpt-image-1, transparent PNG).
+// Generates the actual artwork described in the prompt (GPT Image, transparent PNG when requested).
 router.post("/ai/hero-image", async (req, res): Promise<void> => {
   if (!ensureAuthenticated(req, res)) return;
   const parsed = heroImageRequestSchema.safeParse(req.body);
@@ -448,11 +448,12 @@ router.post("/ai/hero-image", async (req, res): Promise<void> => {
           ].join(" ");
 
     const result = await openai.images.generate({
-      model: "gpt-image-1",
+      model: OPENAI_MODELS.image,
       prompt: imagePrompt,
       size: isZoneArtwork && zone?.includes("leg") ? "1024x1536" : "1024x1024",
       background: isFabric || isGarment ? "opaque" : "transparent",
       quality: isZoneArtwork ? "high" : "medium",
+      output_format: "png",
     });
 
     const b64 = result.data?.[0]?.b64_json;
@@ -468,7 +469,7 @@ router.post("/ai/hero-image", async (req, res): Promise<void> => {
     let outcome;
     try {
       const moderationResponse = await openai.chat.completions.create({
-        model: "gpt-5-mini",
+        model: OPENAI_MODELS.safety,
         max_completion_tokens: 8192,
         messages: [
           { role: "system", content: IMAGE_SAFETY_CHECK_PROMPT },
