@@ -46,6 +46,7 @@ app.use("/api", router);
 
 const frontendDir = [
   process.env.FRONTEND_DIST,
+  path.resolve(process.cwd(), "public"),
   path.resolve(process.cwd(), "artifacts/my-skins/dist/public"),
   path.resolve(process.cwd(), "../my-skins/dist/public"),
   path.resolve(process.cwd(), "dist/public"),
