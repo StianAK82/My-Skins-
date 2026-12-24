@@ -22,6 +22,20 @@ export default defineConfig({
     react(),
     tailwindcss(),
     {
+      name: "reject-raw-commonjs",
+      generateBundle(_options, bundle) {
+        for (const item of Object.values(bundle)) {
+          if (item.type !== "chunk") continue;
+          const stripped = item.code
+            .replace(/[\w$]+\.exports/g, "PROP")
+            .replace(/[{,]exports:/g, "PROP:");
+          if (/(^|[^\w$.])exports([^\w$]|$)/.test(stripped) || /(^|[^\w$.])require\s*\(/.test(item.code)) {
+            throw new Error(`Raw CommonJS was left in ${item.fileName}`);
+          }
+        }
+      },
+    },
+    {
       name: "same-origin-asset-credentials",
       transformIndexHtml(html) {
         const buildId = process.env.BUILD_ID?.trim() || new Date().toISOString();
@@ -46,6 +60,10 @@ export default defineConfig({
     target: "safari15",
     outDir: path.resolve(import.meta.dirname, "dist/public"),
     emptyOutDir: true,
+    commonjsOptions: {
+      include: [/node_modules/, /\/lib\//],
+      transformMixedEsModules: true,
+    },
   },
   server: {
     port,

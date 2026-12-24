@@ -67,11 +67,19 @@
           var assetUrl = "";
           if (target && target !== window && (target.src || target.href)) assetUrl = target.src || target.href;
           if (target && target !== window && target.tagName !== "SCRIPT" && target.tagName !== "LINK") return;
+          var where = event.filename ? (event.filename + ":" + event.lineno + ":" + event.colno) : "";
           show({
             message: event.message || (assetUrl ? "A script or stylesheet failed to load" : "Unknown error"),
-            stack: event.error && event.error.stack ? String(event.error.stack) : "",
-            assetUrl: assetUrl,
+            stack: [where, event.error && event.error.stack ? String(event.error.stack) : ""].filter(Boolean).join("\n"),
+            assetUrl: assetUrl || event.filename || "",
           });
+          if (event.filename && event.lineno) {
+            fetch(event.filename, { credentials: "same-origin" }).then(function (res) { return res.text(); }).then(function (text) {
+              var line = text.split("\n")[event.lineno - 1] || "";
+              var pre = document.querySelector("details pre");
+              if (pre) pre.textContent += "\n" + line.slice(Math.max(0, event.colno - 40), event.colno + 40);
+            }).catch(function () {});
+          }
         }, true);
         window.addEventListener("unhandledrejection", function (event) {
           var reason = event.reason || {};
