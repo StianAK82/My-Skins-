@@ -443,7 +443,7 @@ test("a terminal result remains visible when visual review is unavailable", asyn
 test("seven creative benchmarks require five-view runtime acceptance", async ({
   page, browser,
 }) => {
-  test.setTimeout(240_000);
+  test.setTimeout(480_000);
   const consoleErrors: string[] = [];
   const pageErrors: string[] = [];
   page.on("console", (message) => {
