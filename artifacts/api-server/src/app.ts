@@ -1,5 +1,6 @@
 import path from "node:path";
 import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import express, { type Express } from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
@@ -32,6 +33,7 @@ app.use(
 const allowedOrigins = new Set(
   [
     process.env.APP_URL?.trim().replace(/\/$/, ""),
+    "https://skins.apps.grok.bot",
     "http://127.0.0.1:8080",
     "http://localhost:8080",
     "http://127.0.0.1:5173",
@@ -64,19 +66,26 @@ app.use(authMiddleware);
 
 app.use("/api", router);
 
+const serverDir = path.dirname(fileURLToPath(import.meta.url));
 const frontendDir = [
   process.env.FRONTEND_DIST,
   path.resolve(process.cwd(), "public"),
+  path.resolve(serverDir, "../../../public"),
   path.resolve(process.cwd(), "artifacts/my-skins/dist/public"),
+  path.resolve(serverDir, "../../my-skins/dist/public"),
   path.resolve(process.cwd(), "../my-skins/dist/public"),
   path.resolve(process.cwd(), "dist/public"),
-].find((dir) => dir && existsSync(dir));
+].find((dir) => dir && existsSync(path.join(dir, "index.html")));
 
 if (frontendDir) {
   app.use(express.static(frontendDir));
   app.use((req, res, next) => {
     if (req.method !== "GET" || req.path.startsWith("/api")) {
       next();
+      return;
+    }
+    if (req.path.startsWith("/assets/") || path.extname(req.path)) {
+      res.status(404).type("text/plain").send("Not found");
       return;
     }
     res.sendFile(path.join(frontendDir, "index.html"));

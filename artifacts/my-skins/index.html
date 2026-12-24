@@ -15,8 +15,15 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   </head>
-  <body>
+  <body style="margin:0;background:#080e1a;color:#f8fafc">
     <div id="root"></div>
+    <script>
+      window.addEventListener("error", function () {
+        var root = document.getElementById("root");
+        if (!root || root.childElementCount) return;
+        root.innerHTML = "<main style='padding:24px;font-family:sans-serif'><h1>My Skins could not start</h1><p>Please reload the page. If it stays blank, ask a grown-up to try again.</p></main>";
+      }, true);
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
