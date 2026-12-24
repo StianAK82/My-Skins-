@@ -9,6 +9,7 @@ import {
   usersTable,
 } from "@workspace/db";
 import {
+  cookieSecure,
   createSession,
   setSessionCookie,
 } from "../lib/auth";
@@ -16,7 +17,8 @@ import { appBaseUrl, isDemoMode, robloxConfigured } from "../lib/app-config";
 import { consumeUpload } from "../lib/plan-usage";
 import { demoUploadResult, uploadClassicTemplateToRoblox } from "../lib/roblox-open-cloud";
 import { CREATOR_HUB_CLASSICS, SELLING_RULES, demoPublishResult, publishCollectible } from "../lib/roblox-marketplace";
-import { decryptSecret, encryptSecret } from "../lib/token-crypto";
+import { encryptSecret } from "../lib/token-crypto";
+import { readConnectionTokens } from "../lib/roblox-tokens";
 import type { AuthUser } from "@workspace/api-zod";
 
 const AUTH_URL = "https://apis.roblox.com/oauth/v1/authorize";
@@ -186,8 +188,9 @@ async function getFreshAccessToken(userId: string): Promise<{ accessToken: strin
     .limit(1);
   if (!connection || connection.disconnectedAt || connection.revokedByUser) return null;
 
-  const access = await decryptSecret(connection.accessTokenEncrypted);
-  const refresh = await decryptSecret(connection.refreshTokenEncrypted);
+  const stored = await readConnectionTokens(connection);
+  const access = stored.accessToken;
+  const refresh = stored.refreshToken;
   const expiresAt = connection.accessTokenExpiresAt?.getTime() ?? 0;
   if (access && expiresAt - 60_000 > Date.now()) {
     return { accessToken: access, robloxUserId: connection.robloxUserId, username: connection.robloxUsername };
@@ -203,8 +206,18 @@ async function getFreshAccessToken(userId: string): Promise<{ accessToken: strin
   }
 }
 
-async function startDemoSession(res: Response) {
-  const demoId = "demo-roblox-user";
+const DEMO_ID_COOKIE = "demo_uid";
+
+async function startDemoSession(req: Request, res: Response) {
+  const existing = typeof req.cookies?.[DEMO_ID_COOKIE] === "string" ? req.cookies[DEMO_ID_COOKIE] : "";
+  const demoId = /^demo-[a-f0-9]{32}$/.test(existing) ? existing : `demo-${crypto.randomBytes(16).toString("hex")}`;
+  res.cookie(DEMO_ID_COOKIE, demoId, {
+    httpOnly: true,
+    secure: cookieSecure(),
+    sameSite: "lax",
+    path: "/",
+    maxAge: 7 * 24 * 60 * 60 * 1000,
+  });
   const user = await upsertRobloxUser({ sub: demoId, name: "Demo Creator" });
   const sid = await createSession({ user });
   setSessionCookie(res, sid);
@@ -213,7 +226,7 @@ async function startDemoSession(res: Response) {
 router.get("/auth/roblox/login", async (req: Request, res: Response) => {
   const returnTo = safeReturnTo(req.query.returnTo);
   if (!getClientCreds()) {
-    await startDemoSession(res);
+    await startDemoSession(req, res);
     res.redirect(`${returnTo}${returnTo.includes("?") ? "&" : "?"}robloxLogin=demo`);
     return;
   }
@@ -244,12 +257,12 @@ router.get("/auth/roblox/login", async (req: Request, res: Response) => {
   res.redirect(url.href);
 });
 
-router.post("/auth/demo", async (_req: Request, res: Response) => {
+router.post("/auth/demo", async (req: Request, res: Response) => {
   if (!isDemoMode() && process.env.ALLOW_DEMO_LOGIN !== "true") {
     res.status(404).json({ error: "Demo login is only available when Roblox OAuth is not configured." });
     return;
   }
-  await startDemoSession(res);
+  await startDemoSession(req, res);
   res.json({ ok: true, demo: true });
 });
 

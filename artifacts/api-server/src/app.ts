@@ -29,7 +29,27 @@ app.use(
     },
   }),
 );
-app.use(cors({ credentials: true, origin: true }));
+const allowedOrigins = new Set(
+  [
+    process.env.APP_URL?.trim().replace(/\/$/, ""),
+    "http://127.0.0.1:8080",
+    "http://localhost:8080",
+    "http://127.0.0.1:5173",
+    "http://localhost:5173",
+    "http://127.0.0.1:8090",
+  ].filter((origin): origin is string => Boolean(origin)),
+);
+
+app.use(cors({
+  credentials: true,
+  origin(origin, callback) {
+    if (!origin || allowedOrigins.has(origin)) {
+      callback(null, true);
+      return;
+    }
+    callback(null, false);
+  },
+}));
 app.use(cookieParser());
 app.use("/api/payments/webhook", express.raw({ type: "application/json" }));
 app.use((req, res, next) => {

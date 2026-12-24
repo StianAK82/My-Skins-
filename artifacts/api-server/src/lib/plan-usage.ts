@@ -1,5 +1,5 @@
 import { pool } from "@workspace/db";
-import { PLAN_LIMITS, isDemoMode } from "./app-config";
+import { PLAN_LIMITS } from "./app-config";
 
 export type PlanName = "free" | "premium";
 
@@ -19,7 +19,7 @@ export async function getUserPlan(userId: string): Promise<PlanName> {
     [userId],
   );
   const row = result.rows[0];
-  if (row && (row.plan === "premium" || row.plan === "pro" || !row.plan)) return "premium";
+  if (row && (row.plan === "premium" || row.plan === "pro")) return "premium";
   const profile = await pool.query<{ plan: string }>(
     "select plan from user_profiles where user_id=$1",
     [userId],
@@ -58,7 +58,6 @@ export async function getPlanSnapshot(userId: string) {
 
 export async function assertGenerationAllowance(userId: string): Promise<{ ok: true } | { ok: false; snapshot: Awaited<ReturnType<typeof getPlanSnapshot>> }> {
   const snapshot = await getPlanSnapshot(userId);
-  if (isDemoMode()) return { ok: true };
   if (snapshot.generationsRemaining <= 0) return { ok: false, snapshot };
   return { ok: true };
 }
@@ -74,7 +73,6 @@ export async function recordGeneration(userId: string): Promise<void> {
 
 export async function consumeUpload(userId: string): Promise<{ ok: true; snapshot: Awaited<ReturnType<typeof getPlanSnapshot>> } | { ok: false; snapshot: Awaited<ReturnType<typeof getPlanSnapshot>> }> {
   const snapshot = await getPlanSnapshot(userId);
-  if (isDemoMode()) return { ok: true, snapshot };
   if (snapshot.uploadsRemaining <= 0) return { ok: false, snapshot };
   const period = currentPeriod();
   await pool.query(
@@ -88,7 +86,7 @@ export async function consumeUpload(userId: string): Promise<{ ok: true; snapsho
 export async function ensureMonthlyPlanCredits(userId: string): Promise<void> {
   const plan = await getUserPlan(userId);
   const period = currentPeriod();
-  const quantity = isDemoMode() ? 1000 : PLAN_LIMITS[plan].generationsPerMonth;
+  const quantity = PLAN_LIMITS[plan].generationsPerMonth;
   const expires = periodEnd();
   await pool.query(
     `insert into entitlement_accounts(user_id) values ($1) on conflict do nothing`,
@@ -102,7 +100,7 @@ export async function ensureMonthlyPlanCredits(userId: string): Promise<void> {
       userId,
       quantity,
       `${plan}:${period}`,
-      isDemoMode() ? `plan-allowance-demo:${userId}:${period}` : `plan-allowance:${userId}:${period}:${plan}`,
+      `plan-allowance:${userId}:${period}:${plan}`,
       expires.toISOString(),
       JSON.stringify({ plan, period }),
     ],

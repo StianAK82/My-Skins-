@@ -6,9 +6,11 @@ import { validateFeatureConfiguration } from "./lib/feature-flags";
 
 validateFeatureConfiguration();
 import { startAiRetentionSweeper } from "./lib/ai-retention";
+import { sealStoredRobloxTokens } from "./lib/roblox-tokens";
 import { logger } from "./lib/logger";
 
 await ensureDatabaseReady();
+await sealStoredRobloxTokens();
 startAiRetentionSweeper();
 
 export default app;

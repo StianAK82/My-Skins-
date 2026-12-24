@@ -31,6 +31,8 @@ import {
   type CanonicalExportArtifactCandidate,
 } from "../lib/roblox-publish-pipeline";
 import { getArtifactStore } from "../lib/artifact-storage";
+import { consumeUpload } from "../lib/plan-usage";
+import { readConnectionTokens, sealTokenPair } from "../lib/roblox-tokens";
 
 const router: IRouter = Router();
 
@@ -69,7 +71,7 @@ function parseOptionalDate(secondsFromNow?: unknown): Date | null {
   return new Date(Date.now() + secondsFromNow * 1000);
 }
 
-function mapRobloxTokenResponse(tokenData: {
+async function mapRobloxTokenResponse(tokenData: {
   access_token?: string;
   refresh_token?: string;
   expires_in?: number;
@@ -77,11 +79,11 @@ function mapRobloxTokenResponse(tokenData: {
   user_id?: string;
   preferred_username?: string;
 }) {
+  const sealed = await sealTokenPair(tokenData.access_token ?? null, tokenData.refresh_token ?? null);
   return {
     robloxUserId: tokenData.user_id ?? "unknown",
     robloxUsername: tokenData.preferred_username ?? "roblox-user",
-    accessToken: tokenData.access_token ?? null,
-    refreshToken: tokenData.refresh_token ?? null,
+    ...sealed,
     accessTokenExpiresAt: parseOptionalDate(tokenData.expires_in),
     refreshTokenExpiresAt: parseOptionalDate(tokenData.refresh_token_expires_in),
     tokenInvalidatedAt: null,
@@ -128,7 +130,8 @@ async function transitionUploadJob(tx: DbTransaction, input: {
 type RequestLogLike = { log: { warn: (obj: unknown, msg: string) => void; info: (obj: unknown, msg: string) => void; error: (obj: unknown, msg: string) => void } };
 
 async function refreshRobloxAccessToken(connection: typeof robloxConnectionsTable.$inferSelect, cfg: ReturnType<typeof robloxConfig>, req: RequestLogLike) {
-  if (!connection.refreshToken) {
+  const stored = await readConnectionTokens(connection);
+  if (!stored.refreshToken) {
     return { ok: false as const, code: "MISSING_REFRESH_TOKEN", message: "Roblox connection refresh token is missing." };
   }
   if (!cfg.clientId || !cfg.clientSecret || !cfg.redirectUri) {
@@ -142,7 +145,7 @@ async function refreshRobloxAccessToken(connection: typeof robloxConnectionsTabl
       grant_type: "refresh_token",
       client_id: cfg.clientId,
       client_secret: cfg.clientSecret,
-      refresh_token: connection.refreshToken,
+      refresh_token: stored.refreshToken,
       redirect_uri: cfg.redirectUri,
     }),
   });
@@ -153,6 +156,9 @@ async function refreshRobloxAccessToken(connection: typeof robloxConnectionsTabl
     if (tokenResponse.status === 400 || tokenResponse.status === 401) {
       await db.update(robloxConnectionsTable).set({
         accessToken: null,
+        refreshToken: null,
+        accessTokenEncrypted: null,
+        refreshTokenEncrypted: null,
         tokenInvalidatedAt: new Date(),
         lastErrorCode: "TOKEN_REFRESH_REJECTED",
         lastErrorMessage: body.slice(0, 2000),
@@ -168,9 +174,11 @@ async function refreshRobloxAccessToken(connection: typeof robloxConnectionsTabl
     refresh_token_expires_in?: number;
   };
 
+  const nextAccess = tokenData.access_token ?? stored.accessToken;
+  const nextRefresh = tokenData.refresh_token ?? stored.refreshToken;
+  const sealed = await sealTokenPair(nextAccess, nextRefresh);
   const refreshed = {
-    accessToken: tokenData.access_token ?? connection.accessToken,
-    refreshToken: tokenData.refresh_token ?? connection.refreshToken,
+    ...sealed,
     accessTokenExpiresAt: parseOptionalDate(tokenData.expires_in),
     refreshTokenExpiresAt: parseOptionalDate(tokenData.refresh_token_expires_in) ?? connection.refreshTokenExpiresAt,
     lastRefreshAt: new Date(),
@@ -180,7 +188,7 @@ async function refreshRobloxAccessToken(connection: typeof robloxConnectionsTabl
   };
 
   await db.update(robloxConnectionsTable).set(refreshed).where(eq(robloxConnectionsTable.id, connection.id));
-  return { ok: true as const, accessToken: refreshed.accessToken };
+  return { ok: true as const, accessToken: nextAccess };
 }
 
 function isPreviewOnlyProject(project: { tags: string[] }) {
@@ -344,7 +352,7 @@ async function processUploadJobNow(input: {
     return;
   }
 
-  let accessToken = input.connection.accessToken;
+  let accessToken = input.connection ? (await readConnectionTokens(input.connection)).accessToken : null;
   if (connectionState === "expired") {
     const refresh = await refreshRobloxAccessToken(input.connection, input.cfg, input.req);
     if (!refresh.ok) {
@@ -412,6 +420,9 @@ async function processUploadJobNow(input: {
     if (uploadResult.status === 401 || uploadResult.status === 403) {
       await db.update(robloxConnectionsTable).set({
         accessToken: null,
+        refreshToken: null,
+        accessTokenEncrypted: null,
+        refreshTokenEncrypted: null,
         tokenInvalidatedAt: new Date(),
         lastErrorCode: "TOKEN_REJECTED_BY_UPLOAD_API",
         lastErrorMessage: uploadResult.errorMessage,
@@ -612,12 +623,12 @@ router.get("/roblox/callback", async (req, res): Promise<void> => {
       .values({
         id: randomUUID(),
         userId: entry.userId,
-        ...mapRobloxTokenResponse(tokenData),
+        ...(await mapRobloxTokenResponse(tokenData)),
       })
       .onConflictDoUpdate({
         target: robloxConnectionsTable.userId,
         set: {
-          ...mapRobloxTokenResponse(tokenData),
+          ...(await mapRobloxTokenResponse(tokenData)),
           connectedAt: new Date(),
           updatedAt: new Date(),
         },
@@ -643,6 +654,15 @@ router.post("/roblox/upload", async (req, res): Promise<void> => {
   }
 
   const { projectId } = parsed.data;
+  const allowance = await consumeUpload(req.user.id);
+  if (!allowance.ok) {
+    res.status(402).json({
+      error: "UPLOAD_LIMIT_REACHED",
+      needsPremium: allowance.snapshot.plan !== "premium",
+      snapshot: allowance.snapshot,
+    });
+    return;
+  }
   const cfg = robloxConfig();
   const configured = Boolean(cfg.clientId && cfg.clientSecret && cfg.redirectUri);
 
@@ -855,6 +875,8 @@ router.delete("/roblox/disconnect", async (req, res): Promise<void> => {
   await db.update(robloxConnectionsTable).set({
     accessToken: null,
     refreshToken: null,
+    accessTokenEncrypted: null,
+    refreshTokenEncrypted: null,
     disconnectedAt: new Date(),
     revokedByUser: true,
     tokenInvalidatedAt: new Date(),
