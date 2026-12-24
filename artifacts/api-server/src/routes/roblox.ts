@@ -31,6 +31,7 @@ import {
   type CanonicalExportArtifactCandidate,
 } from "../lib/roblox-publish-pipeline";
 import { getArtifactStore } from "../lib/artifact-storage";
+import { robloxRedirectUri } from "../lib/app-config";
 import { consumeUpload } from "../lib/plan-usage";
 import { readConnectionTokens, sealTokenPair } from "../lib/roblox-tokens";
 
@@ -51,11 +52,11 @@ async function cleanupExpiredState() {
   await db.delete(robloxOauthStatesTable).where(lt(robloxOauthStatesTable.expiresAt, new Date()));
 }
 
-function robloxConfig() {
+function robloxConfig(req?: { headers: Record<string, unknown>; protocol?: string }) {
   return {
     clientId: process.env.ROBLOX_CLIENT_ID,
     clientSecret: process.env.ROBLOX_CLIENT_SECRET,
-    redirectUri: process.env.ROBLOX_REDIRECT_URI,
+    redirectUri: robloxRedirectUri(req, "/api/roblox/callback"),
     authorizeUrl: process.env.ROBLOX_OAUTH_AUTHORIZE_URL ?? "https://apis.roblox.com/oauth/v1/authorize",
     tokenUrl: process.env.ROBLOX_OAUTH_TOKEN_URL ?? "https://apis.roblox.com/oauth/v1/token",
     classicUploadUrl: process.env.ROBLOX_CLASSIC_UPLOAD_URL,
@@ -502,7 +503,7 @@ router.get("/roblox/status", async (req, res): Promise<void> => {
     .from(robloxConnectionsTable)
     .where(eq(robloxConnectionsTable.userId, req.user.id));
 
-  const cfg = robloxConfig();
+  const cfg = robloxConfig(req);
   const configured = Boolean(cfg.clientId && cfg.redirectUri && cfg.clientSecret);
   const state = resolveRobloxConnectionState(connection);
 
@@ -530,7 +531,7 @@ router.get("/roblox/login", async (req, res): Promise<void> => {
     return;
   }
 
-  const cfg = robloxConfig();
+  const cfg = robloxConfig(req);
   if (!cfg.clientId || !cfg.redirectUri) {
     res.status(503).json({ error: "ROBLOX_NOT_CONFIGURED", message: "Roblox OAuth is not configured." });
     return;
@@ -584,7 +585,7 @@ router.get("/roblox/callback", async (req, res): Promise<void> => {
 
   await db.delete(robloxOauthStatesTable).where(eq(robloxOauthStatesTable.state, state));
 
-  const cfg = robloxConfig();
+  const cfg = robloxConfig(req);
   if (!cfg.clientId || !cfg.clientSecret || !cfg.redirectUri) {
     res.status(503).json({ error: "ROBLOX_NOT_CONFIGURED", message: "Roblox OAuth is not configured." });
     return;
@@ -663,7 +664,7 @@ router.post("/roblox/upload", async (req, res): Promise<void> => {
     });
     return;
   }
-  const cfg = robloxConfig();
+  const cfg = robloxConfig(req);
   const configured = Boolean(cfg.clientId && cfg.clientSecret && cfg.redirectUri);
 
   const [project] = await db
@@ -820,7 +821,7 @@ router.post("/roblox/upload/:uploadJobId/retry", async (req, res): Promise<void>
     });
   });
 
-  const cfg = robloxConfig();
+  const cfg = robloxConfig(req);
   if (cfg.executionMode === "inline") {
     await processUploadJobNow({
       uploadJobId: job.id,

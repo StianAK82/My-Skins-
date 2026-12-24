@@ -13,7 +13,7 @@ import {
   createSession,
   setSessionCookie,
 } from "../lib/auth";
-import { appBaseUrl, isDemoMode, robloxConfigured } from "../lib/app-config";
+import { isDemoMode, robloxConfigured, robloxRedirectUri } from "../lib/app-config";
 import { consumeUpload } from "../lib/plan-usage";
 import { demoUploadResult, uploadClassicTemplateToRoblox } from "../lib/roblox-open-cloud";
 import { CREATOR_HUB_CLASSICS, SELLING_RULES, demoPublishResult, publishCollectible } from "../lib/roblox-marketplace";
@@ -37,7 +37,7 @@ function getClientCreds() {
 }
 
 function callbackUrl(req: Request): string {
-  return process.env.ROBLOX_REDIRECT_URI?.trim() || `${appBaseUrl(req)}/api/auth/roblox/callback`;
+  return robloxRedirectUri(req, "/api/auth/roblox/callback");
 }
 
 function safeReturnTo(value: unknown): string {

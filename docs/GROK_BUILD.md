@@ -55,7 +55,7 @@ Set these in Grok Build App Secrets. Do not commit values.
 | --- | --- |
 | `ROBLOX_CLIENT_ID` | Roblox OAuth app client id |
 | `ROBLOX_CLIENT_SECRET` | Roblox OAuth app secret |
-| `ROBLOX_REDIRECT_URI` | Exact callback, `https://<app-host>/api/auth/roblox/callback` |
+| `ROBLOX_REDIRECT_URI` | Optional. The published app uses `https://skins.apps.grok.bot/api/auth/roblox/callback` and `https://skins.apps.grok.bot/api/roblox/callback`. |
 | `APP_URL` | Public app URL used for Stripe redirects |
 | `STRIPE_SECRET_KEY` | Stripe secret key |
 | `STRIPE_WEBHOOK_SECRET` | Stripe webhook signing secret |
