@@ -1,6 +1,8 @@
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { Link } from "wouter";
-import { AvatarPreview } from "@/components/editor/AvatarPreview";
+import { BootErrorBoundary } from "@/components/BootErrorBoundary";
+
+const AvatarPreview = lazy(() => import("@/components/editor/AvatarPreview").then((mod) => ({ default: mod.AvatarPreview })));
 import { SiteHeader } from "@/components/SiteHeader";
 import { detectSiteLang, siteCopy } from "@/lib/site-copy";
 import { toPreviewSceneSpec, universalOutfitSpecSchema, type UniversalOutfitSpec } from "@/lib/ai/universal-outfit";
@@ -119,7 +121,11 @@ export default function KidCreate() {
         </div>
         {error ? <p className="text-center text-red-400">{error}</p> : null}
         <div className="h-[420px] overflow-hidden rounded-3xl border border-slate-800">
-          <AvatarPreview previewMode="avatar" itemType="shirt" studioMode animated previewScene={preview} />
+          <BootErrorBoundary>
+            <Suspense fallback={<p className="p-6 text-center text-slate-300">Loading the preview…</p>}>
+              <AvatarPreview previewMode="avatar" itemType="shirt" studioMode animated previewScene={preview} />
+            </Suspense>
+          </BootErrorBoundary>
         </div>
         {spec ? (
           <section className="space-y-3 rounded-3xl border border-slate-800 bg-slate-900/70 p-5">

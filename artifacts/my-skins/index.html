@@ -18,11 +18,70 @@
   <body style="margin:0;background:#080e1a;color:#f8fafc">
     <div id="root"></div>
     <script>
-      window.addEventListener("error", function () {
-        var root = document.getElementById("root");
-        if (!root || root.childElementCount) return;
-        root.innerHTML = "<main style='padding:24px;font-family:sans-serif'><h1>My Skins could not start</h1><p>Please reload the page. If it stays blank, ask a grown-up to try again.</p></main>";
-      }, true);
+      (function () {
+        var buildId = "boot";
+        window.__MYSKINS_BUILD_ID__ = buildId;
+        if (navigator.serviceWorker) {
+          navigator.serviceWorker.getRegistrations().then(function (regs) {
+            regs.forEach(function (reg) { reg.unregister(); });
+          }).catch(function () {});
+        }
+        function report(detail) {
+          try {
+            fetch("/api/client-errors", {
+              method: "POST",
+              credentials: "same-origin",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(detail),
+            }).catch(function () {});
+          } catch (e) {}
+        }
+        function show(detail) {
+          var root = document.getElementById("root");
+          if (!root || root.getAttribute("data-booted") === "1") return;
+          var message = detail.message || "Unknown error";
+          var stack = (detail.stack || "").split("\n").slice(0, 4).join("\n");
+          var asset = detail.assetUrl || "";
+          function esc(value) {
+            return String(value).replace(/[&<>"']/g, function (ch) {
+              return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch];
+            });
+          }
+          root.innerHTML = "<main style='padding:24px;font-family:sans-serif'>" +
+            "<h1>My Skins could not start</h1>" +
+            "<p>Please reload the page. If it stays blank, ask a grown-up to try again.</p>" +
+            "<details style='margin-top:16px'><summary>Details</summary>" +
+            "<pre style='white-space:pre-wrap;font-size:12px'>" +
+            esc("Build " + buildId + "\n" + message + "\n" + stack + (asset ? "\n" + asset : "")) +
+            "</pre></details></main>";
+          report({
+            buildId: buildId,
+            message: message,
+            stack: stack,
+            assetUrl: asset,
+            path: location.pathname,
+          });
+        }
+        window.addEventListener("error", function (event) {
+          var target = event.target;
+          var assetUrl = "";
+          if (target && target !== window && (target.src || target.href)) assetUrl = target.src || target.href;
+          if (target && target !== window && target.tagName !== "SCRIPT" && target.tagName !== "LINK") return;
+          show({
+            message: event.message || (assetUrl ? "A script or stylesheet failed to load" : "Unknown error"),
+            stack: event.error && event.error.stack ? String(event.error.stack) : "",
+            assetUrl: assetUrl,
+          });
+        }, true);
+        window.addEventListener("unhandledrejection", function (event) {
+          var reason = event.reason || {};
+          show({
+            message: reason.message || String(reason),
+            stack: reason.stack ? String(reason.stack) : "",
+            assetUrl: "",
+          });
+        });
+      })();
     </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>

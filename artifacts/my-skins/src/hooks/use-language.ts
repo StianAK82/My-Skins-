@@ -9,9 +9,11 @@ type LanguageStore = {
 };
 
 export const useLanguageStore = create<LanguageStore>((set) => ({
-  language: (localStorage.getItem("preferredLanguage") as Language) || "en",
+  language: (() => {
+    try { return (localStorage.getItem("preferredLanguage") as Language) || "en"; } catch { return "en"; }
+  })(),
   setLanguage: (lang) => {
-    localStorage.setItem("preferredLanguage", lang);
+    try { localStorage.setItem("preferredLanguage", lang); } catch { /* storage unavailable */ }
     set({ language: lang });
   },
 }));

@@ -78,7 +78,17 @@ const frontendDir = [
 ].find((dir) => dir && existsSync(path.join(dir, "index.html")));
 
 if (frontendDir) {
-  app.use(express.static(frontendDir));
+  app.use(express.static(frontendDir, {
+    setHeaders(res, filePath) {
+      if (filePath.endsWith("index.html")) {
+        res.setHeader("Cache-Control", "no-cache");
+        return;
+      }
+      if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+        res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+      }
+    },
+  }));
   app.use((req, res, next) => {
     if (req.method !== "GET" || req.path.startsWith("/api")) {
       next();
@@ -88,6 +98,7 @@ if (frontendDir) {
       res.status(404).type("text/plain").send("Not found");
       return;
     }
+    res.setHeader("Cache-Control", "no-cache");
     res.sendFile(path.join(frontendDir, "index.html"));
   });
 }

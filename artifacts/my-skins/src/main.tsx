@@ -8,6 +8,7 @@ if (!root) {
   throw new Error("My Skins could not find the page root.");
 }
 
+root.setAttribute("data-booted", "1");
 createRoot(root).render(
   <BootErrorBoundary>
     <App />

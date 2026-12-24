@@ -14,6 +14,7 @@ import paymentsRouter from "./payments";
 import billingRouter from "./billing";
 import entitlementsRouter from "./entitlements";
 import promotionsRouter from "./promotions";
+import clientErrorsRouter from "./client-errors";
 import { safetyGatewayMiddleware } from "../middlewares/safety-gateway.middleware";
 import { serverFeatureFlags } from "../lib/feature-flags";
 
@@ -47,5 +48,6 @@ router.use(paymentsRouter);
 router.use(billingRouter);
 router.use(entitlementsRouter);
 router.use(promotionsRouter);
+router.use(clientErrorsRouter);
 
 export default router;

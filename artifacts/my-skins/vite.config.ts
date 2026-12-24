@@ -18,7 +18,19 @@ const normalizedBasePath = basePath
 
 export default defineConfig({
   base: normalizedBasePath,
-  plugins: [react(), tailwindcss()],
+  plugins: [
+    react(),
+    tailwindcss(),
+    {
+      name: "same-origin-asset-credentials",
+      transformIndexHtml(html) {
+        const buildId = process.env.BUILD_ID?.trim() || new Date().toISOString();
+        return html
+          .replace(/\s+crossorigin(?:="[^"]*")?/g, "")
+          .replace('var buildId = "boot";', `var buildId = ${JSON.stringify(buildId)};`);
+      },
+    },
+  ],
   resolve: {
     alias: {
       "@": path.resolve(import.meta.dirname, "src"),
@@ -27,7 +39,11 @@ export default defineConfig({
     dedupe: ["react", "react-dom"],
   },
   root: path.resolve(import.meta.dirname),
+  define: {
+    __BUILD_ID__: JSON.stringify(process.env.BUILD_ID?.trim() || new Date().toISOString()),
+  },
   build: {
+    target: "safari15",
     outDir: path.resolve(import.meta.dirname, "dist/public"),
     emptyOutDir: true,
   },
