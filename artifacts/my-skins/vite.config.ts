@@ -59,6 +59,7 @@ export default defineConfig({
   build: {
     target: "safari15",
     outDir: path.resolve(import.meta.dirname, "dist/public"),
+    assetsDir: "client",
     emptyOutDir: true,
     commonjsOptions: {
       include: [/node_modules/, /\/lib\//],
