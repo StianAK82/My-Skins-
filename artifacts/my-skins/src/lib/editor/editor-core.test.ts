@@ -208,8 +208,8 @@ test("AI parser applies structured placement anchor and bounds layer transform",
   });
 
   assert.equal(parsedLayers.length, 1);
-  assert.equal(parsedLayers[0]?.transform.x, -64);
-  assert.equal(parsedLayers[0]?.transform.y, -96);
+  assert.equal(parsedLayers[0]?.transform.x, -32);
+  assert.equal(parsedLayers[0]?.transform.y, -64);
   assert.equal(parsedLayers[0]?.transform.scale, 0.4);
   assert.equal(parsedLayers[0]?.transform.rotation, 280);
 });

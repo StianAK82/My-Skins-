@@ -34,7 +34,7 @@ export function toPreviewSceneSpec(spec: UniversalOutfitSpec): PreviewSceneSpec 
 export function toCreatePresentation(spec: UniversalOutfitSpec) {
   const uploadable = spec.items.filter(i => i.exportCapability !== "none" && !i.unsupported.state).map(i => i.label);
   const previewOnly = spec.items.filter(i => i.exportCapability === "none" && !i.unsupported.state).map(i => i.label);
-  const unsupported = spec.items.filter(i => i.unsupported.state).map(i => i.unsupported.reason ?? i.label);
+  const unsupported = spec.items.filter(i => i.unsupported.state).map(i => i.label);
   return { uploadable, previewOnly, unsupported };
 }
 

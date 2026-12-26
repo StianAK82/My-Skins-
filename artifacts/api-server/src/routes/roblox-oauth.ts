@@ -1,36 +1,31 @@
 import { Router, type IRouter, type Request, type Response } from "express";
 import crypto from "node:crypto";
-
-// "Logg inn med Roblox" (OAuth 2.0 + PKCE) and direct classic-clothing upload.
-//
-// NOTE: Roblox's supported Open Cloud Assets API does NOT accept classic
-// Shirt/Pants/TShirt asset types (July 2026). The upload endpoint used below
-// (itemconfiguration.roblox.com/v1/avatar-assets/{typeId}/upload) is the
-// legacy channel that tools like Customuse rely on. It may reject OAuth
-// bearer tokens or change without notice — every failure is surfaced to the
-// frontend, which falls back to the manual download flow.
+import { and, eq } from "drizzle-orm";
+import {
+  db,
+  robloxConnectionsTable,
+  robloxOauthStatesTable,
+  userProfilesTable,
+  usersTable,
+} from "@workspace/db";
+import {
+  cookieSecure,
+  createSession,
+  setSessionCookie,
+} from "../lib/auth";
+import { isDemoMode, robloxConfigured, robloxRedirectUri } from "../lib/app-config";
+import { consumeUpload } from "../lib/plan-usage";
+import { demoUploadResult, uploadClassicTemplateToRoblox } from "../lib/roblox-open-cloud";
+import { CREATOR_HUB_CLASSICS, SELLING_RULES, demoPublishResult, publishCollectible } from "../lib/roblox-marketplace";
+import { encryptSecret } from "../lib/token-crypto";
+import { readConnectionTokens } from "../lib/roblox-tokens";
+import type { AuthUser } from "@workspace/api-zod";
 
 const AUTH_URL = "https://apis.roblox.com/oauth/v1/authorize";
 const TOKEN_URL = "https://apis.roblox.com/oauth/v1/token";
 const USERINFO_URL = "https://apis.roblox.com/oauth/v1/userinfo";
-const SCOPES = "openid profile asset:read asset:write";
-
-const SESSION_COOKIE = "robloxOAuth";
-const PKCE_COOKIE = "robloxPkce";
-const PKCE_TTL = 10 * 60 * 1000;
-const SESSION_TTL = 90 * 24 * 60 * 60 * 1000; // refresh tokens last ~6 months; cap at 90 days
-
-// Classic clothing asset type ids
-const ASSET_TYPES: Record<string, number> = { shirt: 11, pants: 12, tshirt: 2 };
-
-type RobloxSession = {
-  at: string; // access token
-  rt: string; // refresh token
-  exp: number; // access token expiry (ms epoch)
-  name: string;
-  sub: string;
-  picture?: string;
-};
+const SCOPES = "openid profile asset:read asset:write marketplace.item:read marketplace.item:publish marketplace.item:write";
+const STATE_TTL_MS = 10 * 60 * 1000;
 
 const router: IRouter = Router();
 
@@ -41,59 +36,19 @@ function getClientCreds() {
   return { id, secret };
 }
 
-function getOrigin(req: Request): string {
-  const proto = req.headers["x-forwarded-proto"] || "https";
-  const host = req.headers["x-forwarded-host"] || req.headers["host"] || "localhost";
-  return `${proto}://${host}`;
-}
-
 function callbackUrl(req: Request): string {
-  return `${getOrigin(req)}/api/auth/roblox/callback`;
-}
-
-function hmac(value: string): string {
-  const key = process.env.SESSION_SECRET || "dev-secret";
-  return crypto.createHmac("sha256", key).update(value).digest("base64url");
-}
-
-function encodeSession(s: RobloxSession): string {
-  const payload = Buffer.from(JSON.stringify(s)).toString("base64url");
-  return `${payload}.${hmac(payload)}`;
-}
-
-function decodeSession(raw: unknown): RobloxSession | null {
-  if (typeof raw !== "string") return null;
-  const dot = raw.lastIndexOf(".");
-  if (dot < 0) return null;
-  const payload = raw.slice(0, dot);
-  const sig = raw.slice(dot + 1);
-  try {
-    if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(hmac(payload)))) return null;
-    const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
-    if (typeof parsed?.at !== "string" || typeof parsed?.rt !== "string") return null;
-    return parsed as RobloxSession;
-  } catch {
-    return null;
-  }
-}
-
-function setSessionCookie(res: Response, s: RobloxSession | null) {
-  if (!s) {
-    res.clearCookie(SESSION_COOKIE, { path: "/" });
-    return;
-  }
-  res.cookie(SESSION_COOKIE, encodeSession(s), {
-    httpOnly: true,
-    secure: true,
-    sameSite: "lax",
-    path: "/",
-    maxAge: SESSION_TTL,
-  });
+  return robloxRedirectUri(req, "/api/auth/roblox/callback");
 }
 
 function safeReturnTo(value: unknown): string {
-  if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//")) return "/";
+  if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//")) return "/studio";
   return value;
+}
+
+function pngDimensions(png: Buffer): { width: number; height: number } | null {
+  if (png.length < 24) return null;
+  if (png.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a") return null;
+  return { width: png.readUInt32BE(16), height: png.readUInt32BE(20) };
 }
 
 async function tokenRequest(params: Record<string, string>) {
@@ -111,166 +66,390 @@ async function tokenRequest(params: Record<string, string>) {
   });
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok) {
-    throw new Error(`Roblox token endpoint ${res.status}: ${JSON.stringify(data).slice(0, 300)}`);
+    throw new Error(`Roblox token endpoint ${res.status}`);
   }
-  return data as { access_token: string; refresh_token: string; expires_in: number };
+  return data as {
+    access_token: string;
+    refresh_token?: string;
+    expires_in?: number;
+    id_token?: string;
+  };
 }
 
-/** Returns a session with a valid access token, refreshing (and re-setting the cookie) if needed. */
-async function ensureFreshSession(req: Request, res: Response): Promise<RobloxSession | null> {
-  const session = decodeSession(req.cookies?.[SESSION_COOKIE]);
-  if (!session) return null;
-  if (session.exp - 60_000 > Date.now()) return session;
+async function upsertRobloxUser(profile: {
+  sub: string;
+  name: string;
+  picture?: string;
+}): Promise<AuthUser> {
+  const [existing] = await db
+    .select()
+    .from(usersTable)
+    .where(and(eq(usersTable.authProvider, "roblox"), eq(usersTable.authProviderUserId, profile.sub)))
+    .limit(1);
+
+  const user =
+    existing ??
+    (
+      await db
+        .insert(usersTable)
+        .values({
+          authProvider: "roblox",
+          authProviderUserId: profile.sub,
+          firstName: profile.name,
+          profileImageUrl: profile.picture ?? null,
+          email: null,
+        })
+        .returning()
+    )[0];
+
+  if (existing) {
+    await db
+      .update(usersTable)
+      .set({
+        firstName: profile.name,
+        profileImageUrl: profile.picture ?? existing.profileImageUrl,
+        updatedAt: new Date(),
+      })
+      .where(eq(usersTable.id, existing.id));
+  }
+
+  await db
+    .insert(userProfilesTable)
+    .values({
+      userId: user.id,
+      displayName: profile.name,
+      username: profile.name,
+      plan: "free",
+    })
+    .onConflictDoUpdate({
+      target: userProfilesTable.userId,
+      set: { displayName: profile.name, username: profile.name },
+    });
+
+  return {
+    id: user.id,
+    email: user.email ?? `${profile.sub}@roblox.users`,
+    username: profile.name,
+    displayName: profile.name,
+    avatarUrl: profile.picture,
+    plan: "free",
+    aiCredits: user.credits ?? 0,
+    createdAt: user.createdAt,
+  };
+}
+
+async function storeConnection(userId: string, profile: { sub: string; name: string }, tokens: {
+  access_token: string;
+  refresh_token?: string;
+  expires_in?: number;
+}) {
+  const accessTokenEncrypted = await encryptSecret(tokens.access_token);
+  const refreshTokenEncrypted = tokens.refresh_token ? await encryptSecret(tokens.refresh_token) : null;
+  const expires = new Date(Date.now() + (tokens.expires_in ?? 900) * 1000);
+  await db
+    .insert(robloxConnectionsTable)
+    .values({
+      id: crypto.randomUUID(),
+      userId,
+      robloxUserId: profile.sub,
+      robloxUsername: profile.name,
+      accessToken: null,
+      refreshToken: null,
+      accessTokenEncrypted,
+      refreshTokenEncrypted,
+      accessTokenExpiresAt: expires,
+      disconnectedAt: null,
+      revokedByUser: false,
+    })
+    .onConflictDoUpdate({
+      target: robloxConnectionsTable.userId,
+      set: {
+        robloxUserId: profile.sub,
+        robloxUsername: profile.name,
+        accessToken: null,
+        refreshToken: null,
+        accessTokenEncrypted,
+        refreshTokenEncrypted,
+        accessTokenExpiresAt: expires,
+        disconnectedAt: null,
+        revokedByUser: false,
+        lastErrorCode: null,
+        lastErrorMessage: null,
+        updatedAt: new Date(),
+      },
+    });
+}
+
+async function getFreshAccessToken(userId: string): Promise<{ accessToken: string; robloxUserId: string; username: string } | null> {
+  const [connection] = await db
+    .select()
+    .from(robloxConnectionsTable)
+    .where(eq(robloxConnectionsTable.userId, userId))
+    .limit(1);
+  if (!connection || connection.disconnectedAt || connection.revokedByUser) return null;
+
+  const stored = await readConnectionTokens(connection);
+  const access = stored.accessToken;
+  const refresh = stored.refreshToken;
+  const expiresAt = connection.accessTokenExpiresAt?.getTime() ?? 0;
+  if (access && expiresAt - 60_000 > Date.now()) {
+    return { accessToken: access, robloxUserId: connection.robloxUserId, username: connection.robloxUsername };
+  }
+  if (!refresh || !robloxConfigured()) return access ? { accessToken: access, robloxUserId: connection.robloxUserId, username: connection.robloxUsername } : null;
+
   try {
-    const tok = await tokenRequest({ grant_type: "refresh_token", refresh_token: session.rt });
-    const fresh: RobloxSession = {
-      ...session,
-      at: tok.access_token,
-      rt: tok.refresh_token ?? session.rt,
-      exp: Date.now() + (tok.expires_in ?? 900) * 1000,
-    };
-    setSessionCookie(res, fresh);
-    return fresh;
-  } catch (err) {
-    console.error("[roblox-oauth] refresh failed:", err);
-    setSessionCookie(res, null);
+    const tok = await tokenRequest({ grant_type: "refresh_token", refresh_token: refresh });
+    await storeConnection(userId, { sub: connection.robloxUserId, name: connection.robloxUsername }, tok);
+    return { accessToken: tok.access_token, robloxUserId: connection.robloxUserId, username: connection.robloxUsername };
+  } catch {
     return null;
   }
 }
 
-// ---------- Routes ----------
+const DEMO_ID_COOKIE = "demo_uid";
 
-router.get("/auth/roblox/login", (req: Request, res: Response) => {
-  const creds = getClientCreds();
-  if (!creds) {
-    res.status(500).send("Roblox-innlogging er ikke konfigurert ennå.");
+async function startDemoSession(req: Request, res: Response) {
+  const existing = typeof req.cookies?.[DEMO_ID_COOKIE] === "string" ? req.cookies[DEMO_ID_COOKIE] : "";
+  const demoId = /^demo-[a-f0-9]{32}$/.test(existing) ? existing : `demo-${crypto.randomBytes(16).toString("hex")}`;
+  res.cookie(DEMO_ID_COOKIE, demoId, {
+    httpOnly: true,
+    secure: cookieSecure(),
+    sameSite: "lax",
+    path: "/",
+    maxAge: 7 * 24 * 60 * 60 * 1000,
+  });
+  const user = await upsertRobloxUser({ sub: demoId, name: "Demo Creator" });
+  const sid = await createSession({ user });
+  setSessionCookie(res, sid);
+}
+
+router.get("/auth/roblox/login", async (req: Request, res: Response) => {
+  const returnTo = safeReturnTo(req.query.returnTo);
+  if (!getClientCreds()) {
+    await startDemoSession(req, res);
+    res.redirect(`${returnTo}${returnTo.includes("?") ? "&" : "?"}robloxLogin=demo`);
     return;
   }
+
   const state = crypto.randomBytes(16).toString("base64url");
   const verifier = crypto.randomBytes(32).toString("base64url");
+  const nonce = crypto.randomBytes(16).toString("base64url");
   const challenge = crypto.createHash("sha256").update(verifier).digest("base64url");
-  const returnTo = safeReturnTo(req.query.returnTo);
-  res.cookie(
-    PKCE_COOKIE,
-    encodeSession({ at: verifier, rt: state, exp: 0, name: returnTo, sub: "" }),
-    { httpOnly: true, secure: true, sameSite: "lax", path: "/", maxAge: PKCE_TTL },
-  );
+  await db.insert(robloxOauthStatesTable).values({
+    state,
+    userId: req.user?.id ?? "pending",
+    verifier,
+    nonce,
+    returnTo,
+    purpose: "login",
+    expiresAt: new Date(Date.now() + STATE_TTL_MS),
+  });
+
   const url = new URL(AUTH_URL);
-  url.searchParams.set("client_id", creds.id);
+  url.searchParams.set("client_id", getClientCreds()!.id);
   url.searchParams.set("redirect_uri", callbackUrl(req));
   url.searchParams.set("response_type", "code");
   url.searchParams.set("scope", SCOPES);
   url.searchParams.set("state", state);
+  url.searchParams.set("nonce", nonce);
   url.searchParams.set("code_challenge", challenge);
   url.searchParams.set("code_challenge_method", "S256");
   res.redirect(url.href);
 });
 
+router.post("/auth/demo", async (req: Request, res: Response) => {
+  if (!isDemoMode() && process.env.ALLOW_DEMO_LOGIN !== "true") {
+    res.status(404).json({ error: "Demo login is only available when Roblox OAuth is not configured." });
+    return;
+  }
+  await startDemoSession(req, res);
+  res.json({ ok: true, demo: true });
+});
+
 router.get("/auth/roblox/callback", async (req: Request, res: Response) => {
-  const pkce = decodeSession(req.cookies?.[PKCE_COOKIE]);
-  res.clearCookie(PKCE_COOKIE, { path: "/" });
-  const returnTo = safeReturnTo(pkce?.name);
-  const fail = (msg: string) => {
-    console.error("[roblox-oauth] callback failed:", msg);
+  const fail = (returnTo: string, msg: string) => {
+    req.log?.error({ msg }, "roblox.oauth.callback_failed");
     res.redirect(`${returnTo}${returnTo.includes("?") ? "&" : "?"}robloxLogin=failed`);
   };
   try {
-    const code = req.query.code;
-    if (typeof code !== "string") return fail("missing code");
-    if (!pkce || req.query.state !== pkce.rt) return fail("state mismatch");
+    const state = typeof req.query.state === "string" ? req.query.state : "";
+    const code = typeof req.query.code === "string" ? req.query.code : "";
+    const [stored] = await db
+      .select()
+      .from(robloxOauthStatesTable)
+      .where(eq(robloxOauthStatesTable.state, state))
+      .limit(1);
+    await db.delete(robloxOauthStatesTable).where(eq(robloxOauthStatesTable.state, state));
+    const returnTo = safeReturnTo(stored?.returnTo);
+    if (!stored || stored.expiresAt < new Date() || !code) return fail(returnTo, "invalid state");
 
     const tok = await tokenRequest({
       grant_type: "authorization_code",
       code,
       redirect_uri: callbackUrl(req),
-      code_verifier: pkce.at,
+      code_verifier: stored.verifier,
     });
 
     const uiRes = await fetch(USERINFO_URL, {
       headers: { Authorization: `Bearer ${tok.access_token}` },
     });
     const ui = (await uiRes.json().catch(() => ({}))) as Record<string, unknown>;
-    const session: RobloxSession = {
-      at: tok.access_token,
-      rt: tok.refresh_token,
-      exp: Date.now() + (tok.expires_in ?? 900) * 1000,
+    const profile = {
+      sub: typeof ui.sub === "string" ? ui.sub : "",
       name:
         (typeof ui.preferred_username === "string" && ui.preferred_username) ||
         (typeof ui.name === "string" && ui.name) ||
-        "Roblox-bruker",
-      sub: typeof ui.sub === "string" ? ui.sub : "",
+        "Roblox user",
       picture: typeof ui.picture === "string" ? ui.picture : undefined,
     };
-    setSessionCookie(res, session);
+    if (!profile.sub) return fail(returnTo, "missing subject");
+
+    const user = await upsertRobloxUser(profile);
+    await storeConnection(user.id, profile, tok);
+    const sid = await createSession({ user });
+    setSessionCookie(res, sid);
     res.redirect(`${returnTo}${returnTo.includes("?") ? "&" : "?"}robloxLogin=ok`);
   } catch (err) {
-    fail(String(err));
+    fail("/studio", String(err));
   }
 });
 
 router.get("/auth/roblox/me", async (req: Request, res: Response) => {
-  const session = await ensureFreshSession(req, res);
-  if (!session) {
-    res.json({ loggedIn: false, configured: Boolean(getClientCreds()) });
+  if (!req.isAuthenticated()) {
+    res.json({ loggedIn: false, configured: robloxConfigured(), demoMode: isDemoMode() });
     return;
   }
-  res.json({ loggedIn: true, configured: true, name: session.name, picture: session.picture });
+  const [connection] = await db
+    .select()
+    .from(robloxConnectionsTable)
+    .where(eq(robloxConnectionsTable.userId, req.user.id))
+    .limit(1);
+  res.json({
+    loggedIn: true,
+    configured: robloxConfigured(),
+    demoMode: isDemoMode(),
+    name: connection?.robloxUsername ?? req.user.displayName ?? req.user.username ?? "Creator",
+    picture: req.user.avatarUrl,
+    userId: req.user.id,
+  });
 });
 
-router.post("/auth/roblox/logout", (req: Request, res: Response) => {
-  setSessionCookie(res, null);
+router.post("/auth/roblox/logout", async (req: Request, res: Response) => {
+  const { clearSession, getSessionId } = await import("../lib/auth");
+  await clearSession(res, getSessionId(req));
   res.json({ ok: true });
 });
 
-// Direct upload of one classic clothing item. Body: { type: "shirt"|"pants"|"tshirt", name, pngDataUrl }
 router.post("/auth/roblox/upload", async (req: Request, res: Response) => {
-  const session = await ensureFreshSession(req, res);
-  if (!session) {
-    res.status(401).json({ error: "Ikke logget inn med Roblox" });
+  if (!req.isAuthenticated()) {
+    res.status(401).json({ error: "Sign in with Roblox to upload." });
     return;
   }
   const { type, name, pngDataUrl } = (req.body ?? {}) as Record<string, unknown>;
-  const assetTypeId = typeof type === "string" ? ASSET_TYPES[type] : undefined;
-  const m = typeof pngDataUrl === "string" ? pngDataUrl.match(/^data:image\/png;base64,(.+)$/) : null;
-  if (!assetTypeId || !m || typeof name !== "string" || !name.trim()) {
-    res.status(400).json({ error: "Ugyldig forespørsel" });
+  const itemType = type === "shirt" || type === "pants" || type === "tshirt" ? type : null;
+  const match = typeof pngDataUrl === "string" ? pngDataUrl.match(/^data:image\/png;base64,(.+)$/) : null;
+  if (!itemType || !match || typeof name !== "string" || !name.trim()) {
+    res.status(400).json({ error: "Invalid upload request" });
     return;
   }
-  const png = Buffer.from(m[1], "base64");
+  const png = Buffer.from(match[1], "base64");
   if (png.length > 4 * 1024 * 1024) {
-    res.status(400).json({ error: "Bildet er for stort" });
+    res.status(400).json({ error: "Image is too large" });
+    return;
+  }
+  const dims = pngDimensions(png);
+  if (!dims) {
+    res.status(400).json({ error: "File is not a valid PNG" });
+    return;
+  }
+  if (itemType !== "tshirt" && (dims.width !== 585 || dims.height !== 559)) {
+    res.status(400).json({ error: "Classic shirts and pants must be 585×559 pixels." });
+    return;
+  }
+
+  const allowance = await consumeUpload(req.user.id);
+  if (!allowance.ok) {
+    res.status(402).json({
+      error: "UPLOAD_LIMIT_REACHED",
+      needsPremium: allowance.snapshot.plan !== "premium",
+      snapshot: allowance.snapshot,
+    });
+    return;
+  }
+
+  if (isDemoMode()) {
+    res.json(demoUploadResult(itemType));
+    return;
+  }
+
+  const tokens = await getFreshAccessToken(req.user.id);
+  if (!tokens) {
+    res.status(401).json({ error: "Reconnect your Roblox account to upload." });
     return;
   }
 
   try {
-    const form = new FormData();
-    form.set("name", name.trim().slice(0, 50));
-    form.set("description", "Laget med My Skins");
-    form.set("file", new Blob([new Uint8Array(png)], { type: "image/png" }), "skin.png");
-    const upRes = await fetch(
-      `https://itemconfiguration.roblox.com/v1/avatar-assets/${assetTypeId}/upload`,
-      { method: "POST", headers: { Authorization: `Bearer ${session.at}` }, body: form },
-    );
-    const text = await upRes.text();
-    if (!upRes.ok) {
-      console.error(`[roblox-oauth] upload ${assetTypeId} failed ${upRes.status}: ${text.slice(0, 500)}`);
-      res.status(502).json({
-        error: "Roblox godtok ikke opplastingen",
-        robloxStatus: upRes.status,
-        detail: text.slice(0, 300),
-      });
-      return;
-    }
-    let assetId: unknown;
-    try {
-      assetId = (JSON.parse(text) as Record<string, unknown>).assetId;
-    } catch {
-      /* non-JSON success body */
-    }
-    res.json({ ok: true, assetId });
+    const result = await uploadClassicTemplateToRoblox({
+      accessToken: tokens.accessToken,
+      robloxUserId: tokens.robloxUserId,
+      displayName: name.trim(),
+      description: "Created with My Skins",
+      png,
+      itemType,
+    });
+    res.status(result.ok ? 200 : 502).json(result);
   } catch (err) {
-    console.error("[roblox-oauth] upload error:", err);
-    res.status(502).json({ error: "Fikk ikke kontakt med Roblox. Prøv igjen." });
+    req.log?.error({ err }, "roblox.open_cloud.upload_failed");
+    res.status(502).json({ error: "Could not reach Roblox. Try again." });
+  }
+});
+
+router.get("/roblox/selling-rules", (_req: Request, res: Response) => {
+  res.json({
+    ...SELLING_RULES,
+    classicsHandoffUrl: CREATOR_HUB_CLASSICS,
+    notes: [
+      "Open Cloud can upload an Image to the signed-in account. Classic Shirt and Pants wearables are submitted in Creator Hub.",
+      "Putting an item on sale can spend Robux and requires a parent or eligible creator.",
+      "Upload is not the same as moderation approval or being on sale.",
+    ],
+  });
+});
+
+router.post("/roblox/publish", async (req: Request, res: Response) => {
+  if (!req.isAuthenticated()) {
+    res.status(401).json({ error: "Sign in with Roblox first." });
+    return;
+  }
+  const parentConfirmed = req.body?.parentConfirmed === true;
+  const assetId = typeof req.body?.assetId === "string" ? req.body.assetId : "";
+  const priceInRobux = Number(req.body?.priceInRobux ?? 5);
+  if (!parentConfirmed) {
+    res.status(400).json({ error: "A parent must confirm before publishing, because Roblox can charge Robux." });
+    return;
+  }
+  if (isDemoMode() || !assetId || assetId.startsWith("demo-")) {
+    res.json(demoPublishResult());
+    return;
+  }
+  const tokens = await getFreshAccessToken(req.user.id);
+  if (!tokens) {
+    res.status(401).json({ error: "Reconnect Roblox to publish." });
+    return;
+  }
+  try {
+    const result = await publishCollectible({
+      accessToken: tokens.accessToken,
+      assetId,
+      priceInRobux: Number.isFinite(priceInRobux) && priceInRobux > 0 ? Math.floor(priceInRobux) : 5,
+    });
+    res.status(result.ok ? 200 : 409).json(result);
+  } catch (err) {
+    req.log?.error({ err }, "roblox.publish.failed");
+    res.status(502).json({
+      error: "Could not reach Roblox publishing.",
+      handoffUrl: CREATOR_HUB_CLASSICS,
+    });
   }
 });
 

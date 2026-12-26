@@ -24,9 +24,10 @@ export function isRobloxConnectionExpired(connection: Pick<RobloxConnection, "ac
   return connection.accessTokenExpiresAt.getTime() <= now.getTime() + 15_000;
 }
 
-export function resolveRobloxConnectionState(connection: Pick<RobloxConnection, "disconnectedAt" | "accessToken" | "refreshToken" | "accessTokenExpiresAt"> | null, now = new Date()): RobloxConnectionState {
+export function resolveRobloxConnectionState(connection: Pick<RobloxConnection, "disconnectedAt" | "accessToken" | "refreshToken" | "accessTokenExpiresAt"> & Partial<Pick<RobloxConnection, "accessTokenEncrypted" | "refreshTokenEncrypted">> | null, now = new Date()): RobloxConnectionState {
   if (!connection || connection.disconnectedAt) return "disconnected";
-  if ((!connection.accessToken && !connection.refreshToken) || isRobloxConnectionExpired({ accessTokenExpiresAt: connection.accessTokenExpiresAt }, now)) {
+  const hasToken = Boolean(connection.accessToken || connection.refreshToken || connection.accessTokenEncrypted || connection.refreshTokenEncrypted);
+  if (!hasToken || isRobloxConnectionExpired({ accessTokenExpiresAt: connection.accessTokenExpiresAt }, now)) {
     return "expired";
   }
   return "connected";

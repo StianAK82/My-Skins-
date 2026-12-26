@@ -22,6 +22,7 @@ test("connection state supports connected expired disconnected", () => {
   assert.equal(resolveRobloxConnectionState({ disconnectedAt: null, accessToken: null, refreshToken: null, accessTokenExpiresAt: null }, now), "expired");
   assert.equal(resolveRobloxConnectionState({ disconnectedAt: null, accessToken: "a", refreshToken: "r", accessTokenExpiresAt: new Date("2026-01-01T00:00:03.000Z") }, now), "expired");
   assert.equal(resolveRobloxConnectionState({ disconnectedAt: null, accessToken: "a", refreshToken: "r", accessTokenExpiresAt: new Date("2026-01-01T00:02:00.000Z") }, now), "connected");
+  assert.equal(resolveRobloxConnectionState({ disconnectedAt: null, accessToken: null, refreshToken: null, accessTokenEncrypted: "sealed", refreshTokenEncrypted: "sealed", accessTokenExpiresAt: new Date("2026-01-01T00:02:00.000Z") }, now), "connected");
 });
 
 test("status transitions are monotonic and block invalid retries", () => {

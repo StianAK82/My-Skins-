@@ -1,4 +1,4 @@
-import { TEMPLATE_SIZE, TEMPLATE_ZONES } from "./templates";
+import { OFFICIAL_PANELS, TEMPLATE_SIZE, TEMPLATE_ZONES, facesForZone } from "./templates";
 
 const PANTS_ARTWORK_ZONES = ["left_leg_front", "right_leg_front", "left_leg_back", "right_leg_back"] as const;
 
@@ -65,8 +65,11 @@ export async function renderPantsTexture(input: {
   const ctx = canvas.getContext("2d");
   if (!ctx) return "";
 
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.fillStyle = input.base;
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  for (const panel of OFFICIAL_PANELS.pants) {
+    ctx.fillRect(panel.left, panel.top, panel.width, panel.height);
+  }
 
   const zones = TEMPLATE_ZONES.pants;
   const legs = [zones.left_leg_front, zones.right_leg_front, zones.left_leg_back, zones.right_leg_back];
@@ -75,20 +78,21 @@ export async function renderPantsTexture(input: {
     for (const zoneKey of PANTS_ARTWORK_ZONES) {
       const imageUrl = input.panels[zoneKey];
       if (!imageUrl) throw new Error(`Missing generated pants artwork for ${zoneKey}`);
-      const zone = zones[zoneKey];
       const image = await loadImage(imageUrl);
       if (!image) throw new Error(`Unable to load generated pants artwork for ${zoneKey}`);
       const sourceWidth = image.naturalWidth || image.width;
       const sourceHeight = image.naturalHeight || image.height;
-      const scale = Math.max(zone.width / sourceWidth, zone.height / sourceHeight);
-      const width = sourceWidth * scale;
-      const height = sourceHeight * scale;
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(zone.left, zone.top, zone.width, zone.height);
-      ctx.clip();
-      ctx.drawImage(image, zone.left + (zone.width - width) / 2, zone.top + (zone.height - height) / 2, width, height);
-      ctx.restore();
+      for (const zone of facesForZone("pants", zoneKey)) {
+        const scale = Math.max(zone.width / sourceWidth, zone.height / sourceHeight);
+        const width = sourceWidth * scale;
+        const height = sourceHeight * scale;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(zone.left, zone.top, zone.width, zone.height);
+        ctx.clip();
+        ctx.drawImage(image, zone.left + (zone.width - width) / 2, zone.top + (zone.height - height) / 2, width, height);
+        ctx.restore();
+      }
     }
   } else {
     // Keep the legacy fabric path for saved designs that predate per-zone art.

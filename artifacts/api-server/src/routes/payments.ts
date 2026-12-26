@@ -1,173 +1,290 @@
 import { Router, type IRouter, type Request, type Response } from "express";
-import type Stripe from "stripe";
-import { getUncachableStripeClient } from "../lib/stripeClient";
+import crypto from "node:crypto";
+import { eq } from "drizzle-orm";
+import { billingSubscriptionsTable, db, userProfilesTable } from "@workspace/db";
+import { pool } from "@workspace/db";
+import { appBaseUrl, premiumPriceNok, stripeConfigured } from "../lib/app-config";
+import { getPlanSnapshot } from "../lib/plan-usage";
+import { getStripeClient, stripeWebhookSecret } from "../lib/stripeClient";
+import { normalizeSubscriptionUpdate } from "../lib/billing-lifecycle";
 
 const router: IRouter = Router();
 
-const FREE_COOKIE = "skinFreeUploads";
-const CREDITS_COOKIE = "skinPaidCredits";
-const PAID_SESSIONS_COOKIE = "skinPaidSessions"; // comma-separated list of already-granted session ids
-const PENDING_SESSION_COOKIE = "skinPendingSession"; // checkout session created for this browser
-const MAX_TRACKED_SESSIONS = 20;
-const FREE_LIMIT = 0; // no free uploads – every upload requires paid credits
-const CREDITS_PER_PURCHASE = 3;
-const COOKIE_MAX_AGE = 365 * 24 * 60 * 60 * 1000;
-const COOKIE_OPTS = { httpOnly: true, sameSite: "lax" as const, path: "/", maxAge: COOKIE_MAX_AGE };
-
-// The user's Stripe Payment Link for "3 skins / 10 NOK" – we reuse its price for checkout.
-const PAYMENT_LINK_URL = "https://buy.stripe.com/7sY6oK5HQ8mj3nAg8l7ss02";
-
-// Fallback if the payment link can't be found (e.g. different Stripe mode).
-const SKIN_PRODUCT_NAME = "My Skins – 3 Roblox skin-opplastinger";
-const SKIN_PRICE_AMOUNT = 1000; // 10.00 NOK, in øre
-const SKIN_PRICE_CURRENCY = "nok";
-
-function readIntCookie(req: Request, name: string): number {
-  const raw = Number(req.cookies?.[name] ?? "0");
-  return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 0;
-}
-
-function statusPayload(req: Request) {
-  const freeUsed = readIntCookie(req, FREE_COOKIE);
-  const paidCredits = readIntCookie(req, CREDITS_COOKIE);
-  return {
-    freeUsed,
-    freeLimit: FREE_LIMIT,
-    remainingFree: Math.max(0, FREE_LIMIT - freeUsed),
-    paidCredits,
-    creditsPerPurchase: CREDITS_PER_PURCHASE,
-    priceAmount: SKIN_PRICE_AMOUNT,
-    priceCurrency: SKIN_PRICE_CURRENCY,
-  };
-}
-
-function appBaseUrl(req: Request): string {
-  const host = req.get("x-forwarded-host") ?? req.get("host");
-  const proto = req.get("x-forwarded-proto") ?? req.protocol;
-  return `${proto}://${host}`;
-}
-
-let cachedPriceId: string | null = null;
-
-/**
- * Resolves the Stripe price to charge: preferably the price behind the user's
- * Payment Link (so pricing is managed in Stripe), otherwise a lazily created
- * 10 NOK one-time price. Never uses inline price_data.
- */
-async function getSkinPriceId(stripe: Stripe): Promise<string> {
-  if (cachedPriceId) return cachedPriceId;
-
-  const links = await stripe.paymentLinks.list({ active: true, limit: 100 });
-  const link = links.data.find((l) => l.url === PAYMENT_LINK_URL);
-  if (link) {
-    const items = await stripe.paymentLinks.listLineItems(link.id, { limit: 1 });
-    const price = items.data[0]?.price;
-    if (price?.id) {
-      cachedPriceId = price.id;
-      return price.id;
-    }
-  }
-
-  const products = await stripe.products.search({
-    query: `name:'${SKIN_PRODUCT_NAME}' AND active:'true'`,
+async function ensureStripeCustomer(userId: string, email?: string | null) {
+  const existing = await pool.query<{ provider_customer_id: string }>(
+    "select provider_customer_id from billing_customers where user_id=$1",
+    [userId],
+  );
+  if (existing.rows[0]?.provider_customer_id) return existing.rows[0].provider_customer_id;
+  const stripe = getStripeClient();
+  const customer = await stripe.customers.create({
+    email: email ?? undefined,
+    metadata: { userId },
   });
-  let product = products.data[0];
-  if (!product) {
-    product = await stripe.products.create({
-      name: SKIN_PRODUCT_NAME,
-      description: "Låser opp 3 nedlastinger/opplastinger av Roblox-skins.",
-      metadata: { kind: "skin_upload_pack" },
-    });
-  }
-  const prices = await stripe.prices.list({ product: product.id, active: true, limit: 10 });
+  await pool.query(
+    `insert into billing_customers(user_id, provider, provider_customer_id)
+     values ($1,'stripe',$2)
+     on conflict (user_id) do update set provider_customer_id=excluded.provider_customer_id, updated_at=now()`,
+    [userId, customer.id],
+  );
+  return customer.id;
+}
+
+async function resolvePremiumPriceId(): Promise<string> {
+  const configured = process.env.STRIPE_PREMIUM_PRICE_ID?.trim();
+  if (configured) return configured;
+  const stripe = getStripeClient();
+  const amount = Math.round(premiumPriceNok() * 100);
+  const products = await stripe.products.search({
+    query: "name:'My Skins Premium' AND active:'true'",
+  });
+  const product =
+    products.data[0] ??
+    (await stripe.products.create({
+      name: "My Skins Premium",
+      description: "Monthly Premium subscription for My Skins.",
+      metadata: { kind: "premium_monthly" },
+    }));
+  const prices = await stripe.prices.list({ product: product.id, active: true, limit: 20 });
   const match = prices.data.find(
-    (p) => p.unit_amount === SKIN_PRICE_AMOUNT && p.currency === SKIN_PRICE_CURRENCY && !p.recurring,
+    (price) => price.unit_amount === amount && price.currency === "nok" && price.recurring?.interval === "month",
   );
   const price =
     match ??
     (await stripe.prices.create({
       product: product.id,
-      unit_amount: SKIN_PRICE_AMOUNT,
-      currency: SKIN_PRICE_CURRENCY,
+      unit_amount: amount,
+      currency: "nok",
+      recurring: { interval: "month" },
     }));
-  cachedPriceId = price.id;
   return price.id;
 }
 
-// How many uploads remain (free + paid) for this browser.
-router.get("/payments/skin-status", (req: Request, res: Response): void => {
-  res.json(statusPayload(req));
-});
+async function upsertSubscription(input: {
+  userId: string;
+  subscriptionId: string;
+  status: string;
+  currentPeriodEnd: Date | null;
+  customerId?: string | null;
+  cancelAtPeriodEnd?: boolean;
+}) {
+  await db
+    .insert(billingSubscriptionsTable)
+    .values({
+      id: input.subscriptionId,
+      userId: input.userId,
+      providerSubscriptionId: input.subscriptionId,
+      status: input.status,
+      currentPeriodEnd: input.currentPeriodEnd,
+      plan: "premium",
+      provider: "stripe",
+      providerCustomerId: input.customerId ?? null,
+      cancelAtPeriodEnd: Boolean(input.cancelAtPeriodEnd),
+    })
+    .onConflictDoUpdate({
+      target: billingSubscriptionsTable.providerSubscriptionId,
+      set: {
+        status: input.status,
+        currentPeriodEnd: input.currentPeriodEnd,
+        providerCustomerId: input.customerId ?? null,
+        cancelAtPeriodEnd: Boolean(input.cancelAtPeriodEnd),
+      },
+    });
+  const premium = ["active", "trialing", "past_due"].includes(input.status);
+  await db
+    .insert(userProfilesTable)
+    .values({ userId: input.userId, plan: premium ? "premium" : "free" })
+    .onConflictDoUpdate({
+      target: userProfilesTable.userId,
+      set: { plan: premium ? "premium" : "free" },
+    });
+}
 
-// Consume one upload: free allotment first, then paid credits. 402 when empty.
-router.post("/payments/consume-free", (req: Request, res: Response): void => {
-  const freeUsed = readIntCookie(req, FREE_COOKIE);
-  const paidCredits = readIntCookie(req, CREDITS_COOKIE);
-
-  if (freeUsed < FREE_LIMIT) {
-    res.cookie(FREE_COOKIE, String(freeUsed + 1), COOKIE_OPTS);
-    res.json({ ok: true, remainingFree: FREE_LIMIT - freeUsed - 1, paidCredits });
+router.get("/payments/skin-status", async (req: Request, res: Response): Promise<void> => {
+  if (!req.isAuthenticated()) {
+    res.json({
+      plan: "free",
+      remainingFree: 0,
+      paidCredits: 0,
+      generationsRemaining: 0,
+      uploadsRemaining: 0,
+    });
     return;
   }
-  if (paidCredits > 0) {
-    res.cookie(CREDITS_COOKIE, String(paidCredits - 1), COOKIE_OPTS);
-    res.json({ ok: true, remainingFree: 0, paidCredits: paidCredits - 1 });
-    return;
-  }
-  res.status(402).json({ error: "FREE_LIMIT_REACHED", needsPayment: true });
+  const snapshot = await getPlanSnapshot(req.user.id);
+  res.json({
+    ...snapshot,
+    freeUsed: snapshot.uploadsUsed,
+    freeLimit: snapshot.uploadsLimit,
+    remainingFree: snapshot.uploadsRemaining,
+    paidCredits: snapshot.plan === "premium" ? snapshot.uploadsRemaining : 0,
+    creditsPerPurchase: 0,
+    priceAmount: Math.round(premiumPriceNok() * 100),
+    priceCurrency: "nok",
+  });
 });
 
-// Create a one-time Stripe Checkout session for a 3-upload pack (10 NOK).
+router.post("/payments/consume-free", async (req: Request, res: Response): Promise<void> => {
+  if (!req.isAuthenticated()) {
+    res.status(401).json({ error: "Unauthorized" });
+    return;
+  }
+  const snapshot = await getPlanSnapshot(req.user.id);
+  if (snapshot.uploadsRemaining <= 0) {
+    res.status(402).json({ error: "UPLOAD_LIMIT_REACHED", needsPayment: snapshot.plan !== "premium", snapshot });
+    return;
+  }
+  res.json({ ok: true, remainingFree: snapshot.uploadsRemaining, paidCredits: snapshot.uploadsRemaining, snapshot });
+});
+
 router.post("/payments/create-checkout-session", async (req: Request, res: Response): Promise<void> => {
+  if (!req.isAuthenticated()) {
+    res.status(401).json({ error: "Sign in to upgrade." });
+    return;
+  }
+  if (!stripeConfigured()) {
+    res.status(503).json({
+      error: "Premium is coming soon. A grown-up can pay when checkout is ready.",
+      comingSoon: true,
+    });
+    return;
+  }
+  const parentEmail = typeof req.body?.parentEmail === "string" ? req.body.parentEmail.trim().toLowerCase() : "";
+  if (!parentEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(parentEmail)) {
+    res.status(400).json({ error: "A parent email is required for checkout." });
+    return;
+  }
   try {
-    const stripe = await getUncachableStripeClient();
-    const priceId = await getSkinPriceId(stripe);
+    const stripe = getStripeClient();
+    const customerId = await ensureStripeCustomer(req.user.id, req.user.email);
+    const priceId = await resolvePremiumPriceId();
     const base = appBaseUrl(req);
     const session = await stripe.checkout.sessions.create({
-      mode: "payment",
+      mode: "subscription",
+      customer: customerId,
+      client_reference_id: req.user.id,
+      customer_email: undefined,
       line_items: [{ price: priceId, quantity: 1 }],
-      success_url: `${base}/?paid={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${base}/?cancelled=1`,
+      success_url: `${base}/account?checkout=success`,
+      cancel_url: `${base}/pricing?checkout=cancelled`,
+      allow_promotion_codes: true,
+      metadata: { userId: req.user.id, plan: "premium", parentEmail },
+      subscription_data: { metadata: { userId: req.user.id, plan: "premium" } },
     });
-    // Bind the session to this browser so only the purchaser can claim the credits.
-    res.cookie(PENDING_SESSION_COOKIE, session.id, COOKIE_OPTS);
+    await stripe.customers.update(customerId, { email: parentEmail });
     res.json({ checkoutUrl: session.url });
   } catch (error) {
-    req.log.error({ err: error }, "create skin checkout session failed");
-    res.status(500).json({ error: "Kunne ikke starte betaling. Prøv igjen." });
+    req.log.error({ err: error }, "create premium checkout session failed");
+    res.status(500).json({ error: "Could not start checkout. Try again." });
   }
 });
 
-// Verify a completed checkout session; grants 3 paid credits once per session.
-router.get("/payments/verify", async (req: Request, res: Response): Promise<void> => {
-  const sessionId = typeof req.query.session_id === "string" ? req.query.session_id : "";
-  if (!sessionId) {
-    res.status(400).json({ error: "Missing session_id" });
+router.post("/payments/create-portal-session", async (req: Request, res: Response): Promise<void> => {
+  if (!req.isAuthenticated()) {
+    res.status(401).json({ error: "Unauthorized" });
     return;
   }
-  // Only the browser that started this checkout may claim its credits.
-  if (req.cookies?.[PENDING_SESSION_COOKIE] !== sessionId) {
-    res.status(400).json({ error: "UNKNOWN_SESSION" });
+  if (!stripeConfigured()) {
+    res.status(503).json({
+      error: "Premium is coming soon. A grown-up can pay when checkout is ready.",
+      comingSoon: true,
+    });
     return;
   }
   try {
-    const stripe = await getUncachableStripeClient();
-    const session = await stripe.checkout.sessions.retrieve(sessionId);
-    const paid = session.payment_status === "paid";
-
-    let paidCredits = readIntCookie(req, CREDITS_COOKIE);
-    const granted = String(req.cookies?.[PAID_SESSIONS_COOKIE] ?? "").split(",").filter(Boolean);
-    if (paid && !granted.includes(sessionId)) {
-      paidCredits += CREDITS_PER_PURCHASE;
-      granted.push(sessionId);
-      res.cookie(CREDITS_COOKIE, String(paidCredits), COOKIE_OPTS);
-      res.cookie(PAID_SESSIONS_COOKIE, granted.slice(-MAX_TRACKED_SESSIONS).join(","), COOKIE_OPTS);
-      res.clearCookie(PENDING_SESSION_COOKIE, { path: "/" });
-    }
-    res.json({ paid, paidCredits });
+    const customerId = await ensureStripeCustomer(req.user.id, req.user.email);
+    const stripe = getStripeClient();
+    const portal = await stripe.billingPortal.sessions.create({
+      customer: customerId,
+      return_url: `${appBaseUrl(req)}/account`,
+    });
+    res.json({ portalUrl: portal.url });
   } catch (error) {
-    req.log.error({ err: error }, "verify skin checkout session failed");
-    res.status(500).json({ error: "Kunne ikke bekrefte betaling." });
+    req.log.error({ err: error }, "create billing portal failed");
+    res.status(500).json({ error: "Could not open the billing portal." });
+  }
+});
+
+router.get("/payments/verify", async (req: Request, res: Response): Promise<void> => {
+  if (!req.isAuthenticated()) {
+    res.status(401).json({ error: "Unauthorized" });
+    return;
+  }
+  const snapshot = await getPlanSnapshot(req.user.id);
+  res.json({ paid: snapshot.plan === "premium", plan: snapshot.plan, snapshot });
+});
+
+router.post("/payments/webhook", async (req: Request, res: Response): Promise<void> => {
+  if (!stripeConfigured()) {
+    res.status(503).json({ error: "Stripe is not configured" });
+    return;
+  }
+  const secret = stripeWebhookSecret();
+  const signature = req.headers["stripe-signature"];
+  if (!secret || typeof signature !== "string") {
+    res.status(400).json({ error: "Missing webhook signature" });
+    return;
+  }
+  const stripe = getStripeClient();
+  let event;
+  try {
+    event = stripe.webhooks.constructEvent(req.body, signature, secret);
+  } catch (error) {
+    req.log.error({ err: error }, "stripe.webhook.invalid_signature");
+    res.status(400).json({ error: "Invalid signature" });
+    return;
+  }
+
+  const inserted = await pool.query(
+    "insert into stripe_events(event_id, event_type, payload) values ($1,$2,$3) on conflict do nothing returning event_id",
+    [event.id, event.type, JSON.stringify({ id: event.id, type: event.type })],
+  );
+  if (inserted.rows.length === 0) {
+    res.json({ received: true, duplicate: true });
+    return;
+  }
+
+  try {
+    if (event.type === "checkout.session.completed") {
+      const session = event.data.object;
+      const userId = session.metadata?.userId ?? session.client_reference_id;
+      const subscriptionId = typeof session.subscription === "string" ? session.subscription : session.subscription?.id;
+      if (userId && subscriptionId) {
+        const subscription = await stripe.subscriptions.retrieve(subscriptionId);
+        const normalized = normalizeSubscriptionUpdate(subscription);
+        await upsertSubscription({
+          userId,
+          subscriptionId,
+          status: normalized.status,
+          currentPeriodEnd: normalized.currentPeriodEnd,
+          customerId: typeof session.customer === "string" ? session.customer : session.customer?.id,
+          cancelAtPeriodEnd: subscription.cancel_at_period_end,
+        });
+      }
+    }
+    if (
+      event.type === "customer.subscription.updated" ||
+      event.type === "customer.subscription.deleted" ||
+      event.type === "customer.subscription.created"
+    ) {
+      const subscription = event.data.object;
+      const userId = subscription.metadata?.userId;
+      if (userId) {
+        const normalized = normalizeSubscriptionUpdate(subscription);
+        await upsertSubscription({
+          userId,
+          subscriptionId: subscription.id,
+          status: event.type === "customer.subscription.deleted" ? "canceled" : normalized.status,
+          currentPeriodEnd: normalized.currentPeriodEnd,
+          customerId: typeof subscription.customer === "string" ? subscription.customer : subscription.customer?.id,
+          cancelAtPeriodEnd: subscription.cancel_at_period_end,
+        });
+      }
+    }
+    res.json({ received: true });
+  } catch (error) {
+    req.log.error({ err: error, eventId: event.id }, "stripe.webhook.handler_failed");
+    res.status(500).json({ error: "Webhook handler failed" });
   }
 });
 

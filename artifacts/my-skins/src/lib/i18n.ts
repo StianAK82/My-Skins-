@@ -3,11 +3,12 @@
 // manual picker fallback; the choice is remembered in localStorage.
 // To add a language: add its code to LANGS and a full Dict below.
 
-export type Lang = "no" | "en";
+export type Lang = "no" | "en" | "es";
 
 export const LANGS: Array<{ code: Lang; flag: string; label: string }> = [
   { code: "no", flag: "🇳🇴", label: "Norsk" },
   { code: "en", flag: "🇬🇧", label: "English" },
+  { code: "es", flag: "🇪🇸", label: "Español" },
 ];
 
 const LANG_KEY = "mySkins.lang";
@@ -21,6 +22,7 @@ export function detectLang(): Lang {
   }
   const nav = (navigator.language || "").toLowerCase();
   if (nav.startsWith("no") || nav.startsWith("nb") || nav.startsWith("nn")) return "no";
+  if (nav.startsWith("es")) return "es";
   return LANGS.some((l) => nav.startsWith(l.code)) ? (nav.slice(0, 2) as Lang) : "en";
 }
 
@@ -106,6 +108,7 @@ export type Dict = {
   sendingDirect: string;
   sendingToPayment: string;
   cantStartPayment: string;
+  premiumSoon: string;
   genericFail: string;
   // 2D/3D delivery choice + parent guide for the 3D route.
   glbButton: string;
@@ -203,7 +206,7 @@ const no: Dict = {
   logout: "Logg ut",
   loginWithRoblox: "Logg inn med Roblox (send skins rett til kontoen din)",
   creditsLeft: (n) => `⭐ ${n} opplastinger igjen`,
-  priceInfo: "10 kr gir 3 opplastinger (en voksen hjelper med betalingen)",
+  priceInfo: "Gratis: 3 AI-lag og 2 opplastinger i måneden. Premium kommer snart.",
   redownload: "📥 Last ned filene på nytt (gratis – du har allerede betalt)",
   tapHint: "Trykk på et bilde øverst for å lage skinnet ditt!",
   reviseTitle: "🪄 Vil du endre noe? Skriv det her – resten beholdes!",
@@ -214,8 +217,9 @@ const no: Dict = {
   customPlaceholder: "F.eks. «svart drage-hettegenser med røde flammer»",
   createButton: "Lag skin",
   sendingDirect: "Sender antrekket rett til Roblox-kontoen din…",
-  sendingToPayment: "Sender deg til betaling (10 kr for 3 opplastinger)…",
+  sendingToPayment: "Sender deg til Premium-betaling. En voksen fullfører.",
   cantStartPayment: "Kunne ikke starte betaling. Prøv igjen.",
+  premiumSoon: "Premium kommer snart. En voksen kan betale når kassen er klar.",
   genericFail: "Noe gikk galt. Prøv igjen.",
   glbButton: "Last ned som 3D-fil (gratis)",
   glbHint: "3D-forhåndsvisning for foreldre med Roblox Studio – ikke kontrollert for Roblox-opplasting ennå",
@@ -318,7 +322,7 @@ const en: Dict = {
   logout: "Log out",
   loginWithRoblox: "Log in with Roblox (send skins straight to your account)",
   creditsLeft: (n) => `⭐ ${n} uploads left`,
-  priceInfo: "10 kr gives 3 uploads (ask a grown-up to help with payment)",
+  priceInfo: "Free: 3 AI makes and 2 uploads a month. Premium is coming soon.",
   redownload: "📥 Download the files again (free – you already paid)",
   tapHint: "Tap a picture at the top to make your skin!",
   reviseTitle: "🪄 Want to change something? Write it here – the rest stays!",
@@ -329,7 +333,7 @@ const en: Dict = {
   customPlaceholder: "E.g. “black dragon hoodie with red flames”",
   createButton: "Make skin",
   sendingDirect: "Sending your outfit straight to your Roblox account…",
-  sendingToPayment: "Taking you to payment (10 kr for 3 uploads)…",
+  sendingToPayment: "Taking you to Premium checkout. A grown-up finishes payment.",
   glbButton: "Download as 3D file (free)",
   glbHint: "3D preview download for parents with Roblox Studio – not validated for Roblox upload yet",
   glbWorking: "Creating the 3D file…",
@@ -347,10 +351,23 @@ const en: Dict = {
   guideClose: "Close",
   guideDownloadAgain: "📥 Download the 3D file again",
   cantStartPayment: "Couldn't start payment. Please try again.",
+  premiumSoon: "Premium is coming soon. A grown-up can pay when checkout is ready.",
   genericFail: "Something went wrong. Please try again.",
 };
 
-const DICTS: Record<Lang, Dict> = { no, en };
+const es: Dict = {
+  ...en,
+  tagline: "Toca una imagen y creamos tu skin.",
+  loginWithRoblox: "Entrar con Roblox (enviar skins a tu cuenta)",
+  sendToRoblox: "¡Enviar a Roblox!",
+  createButton: "Crear skin",
+  logout: "Salir",
+  priceInfo: "Gratis: 3 creaciones con IA y 2 subidas al mes. Premium llega pronto.",
+  cantStartPayment: "No se pudo iniciar el pago. Inténtalo de nuevo.",
+  premiumSoon: "Premium llega pronto. Una persona adulta podrá pagar cuando el cobro esté listo.",
+};
+
+const DICTS: Record<Lang, Dict> = { no, en, es };
 
 export function getDict(lang: Lang): Dict {
   return DICTS[lang] ?? DICTS.no;

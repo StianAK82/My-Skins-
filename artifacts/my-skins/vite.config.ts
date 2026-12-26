@@ -2,7 +2,6 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "path";
-import runtimeErrorOverlay from "@replit/vite-plugin-runtime-error-modal";
 
 const rawPort = process.env.PORT ?? "5173";
 
@@ -22,20 +21,29 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
-    runtimeErrorOverlay(),
-    ...(process.env.NODE_ENV !== "production" &&
-    process.env.REPL_ID !== undefined
-      ? [
-          await import("@replit/vite-plugin-cartographer").then((m) =>
-            m.cartographer({
-              root: path.resolve(import.meta.dirname, ".."),
-            }),
-          ),
-          await import("@replit/vite-plugin-dev-banner").then((m) =>
-            m.devBanner(),
-          ),
-        ]
-      : []),
+    {
+      name: "reject-raw-commonjs",
+      generateBundle(_options, bundle) {
+        for (const item of Object.values(bundle)) {
+          if (item.type !== "chunk") continue;
+          const stripped = item.code
+            .replace(/[\w$]+\.exports/g, "PROP")
+            .replace(/[{,]exports:/g, "PROP:");
+          if (/(^|[^\w$.])exports([^\w$]|$)/.test(stripped) || /(^|[^\w$.])require\s*\(/.test(item.code)) {
+            throw new Error(`Raw CommonJS was left in ${item.fileName}`);
+          }
+        }
+      },
+    },
+    {
+      name: "same-origin-asset-credentials",
+      transformIndexHtml(html) {
+        const buildId = process.env.BUILD_ID?.trim() || new Date().toISOString();
+        return html
+          .replace(/\s+crossorigin(?:="[^"]*")?/g, "")
+          .replace('var buildId = "boot";', `var buildId = ${JSON.stringify(buildId)};`);
+      },
+    },
   ],
   resolve: {
     alias: {
@@ -45,9 +53,18 @@ export default defineConfig({
     dedupe: ["react", "react-dom"],
   },
   root: path.resolve(import.meta.dirname),
+  define: {
+    __BUILD_ID__: JSON.stringify(process.env.BUILD_ID?.trim() || new Date().toISOString()),
+  },
   build: {
+    target: "safari15",
     outDir: path.resolve(import.meta.dirname, "dist/public"),
+    assetsDir: "client",
     emptyOutDir: true,
+    commonjsOptions: {
+      include: [/node_modules/, /\/lib\//],
+      transformMixedEsModules: true,
+    },
   },
   server: {
     port,

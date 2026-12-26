@@ -97,8 +97,8 @@ export class GenerationEntitlementService {
       );
       await c.query(
         `INSERT INTO entitlement_transactions(user_id,credit_type,transaction_type,quantity,source,source_id,idempotency_key,metadata)
-        VALUES($1,'GENERATION_2D','FREE_FIRST_SKIN',1,'ACCOUNT_ELIGIBILITY',$1,$2,'{"policyVersion":"free-first-v1","fungibleGenerationPreview":true}') ON CONFLICT DO NOTHING`,
-        [userId, `free-first:${userId}`],
+        VALUES($1,'GENERATION_2D','FREE_FIRST_SKIN',1,'ACCOUNT_ELIGIBILITY',$3,$2,'{"policyVersion":"free-first-v1","fungibleGenerationPreview":true}') ON CONFLICT DO NOTHING`,
+        [userId, `free-first:${userId}`, userId],
       );
       await c.query(
         "UPDATE entitlement_accounts SET free_first_granted_at=COALESCE(free_first_granted_at,now()) WHERE user_id=$1",

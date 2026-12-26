@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { z } from "zod";
-import { openai } from "@workspace/integrations-openai-ai-server";
+import { openai, OPENAI_MODELS } from "@workspace/integrations-openai-ai-server";
 import { aiGenerationsTable, db } from "@workspace/db";
 import {
   aiDesignResponseSchema,
@@ -257,7 +257,7 @@ export class AiGenerationService {
 
     for (let attempt = 1; attempt <= 2; attempt += 1) {
       const completion = await openai.chat.completions.create({
-        model: "gpt-5.2",
+        model: OPENAI_MODELS.text,
         max_completion_tokens: 6000,
         response_format: { type: "json_object" },
         messages: [

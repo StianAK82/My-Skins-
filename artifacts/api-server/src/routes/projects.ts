@@ -83,12 +83,13 @@ router.patch("/projects/:id", async (req, res): Promise<void> => {
   }
 
   const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-  const { title, isPublic, tags } = req.body;
+  const { title, isPublic, tags, canvasData } = req.body;
 
   const updates: Record<string, unknown> = {};
   if (title != null) updates.title = title;
   if (isPublic != null) updates.isPublic = isPublic;
   if (tags != null) updates.tags = tags;
+  if (canvasData != null) updates.canvasData = canvasData;
 
   const [project] = await db
     .update(projectsTable)
