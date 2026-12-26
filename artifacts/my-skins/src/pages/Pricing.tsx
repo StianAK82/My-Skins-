@@ -6,7 +6,8 @@ import { detectSiteLang, siteCopy } from "@/lib/site-copy";
 type Catalog = {
   demoMode: boolean;
   paymentsReady?: boolean;
-  plans: Array<{ id: string; name: string; priceNok: number; generationsPerMonth: number; uploadsPerMonth: number }>;
+  priceUsd?: number;
+  plans: Array<{ id: string; name: string; priceUsd?: number; priceNok?: number }>;
 };
 
 export default function Pricing() {
@@ -15,7 +16,6 @@ export default function Pricing() {
   useEffect(() => {
     void fetch("/api/billing/catalog").then((res) => res.json()).then(setCatalog).catch(() => undefined);
   }, []);
-  const premium = catalog?.plans.find((plan) => plan.id === "premium");
   const paymentsReady = catalog?.paymentsReady === true;
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
@@ -23,12 +23,12 @@ export default function Pricing() {
       <main className="mx-auto grid max-w-4xl gap-6 px-4 py-16 md:grid-cols-2">
         <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
           <h1 className="text-2xl font-bold">{t.freeTitle}</h1>
-          <p className="mt-2 text-3xl font-semibold">0 NOK</p>
+          <p className="mt-2 text-3xl font-semibold">0 USD</p>
           <p className="mt-4 text-slate-300">{t.freeBody}</p>
         </section>
         <section className="rounded-2xl border border-emerald-500/40 bg-slate-900/70 p-6">
           <h2 className="text-2xl font-bold">{t.premiumTitle}</h2>
-          <p className="mt-2 text-3xl font-semibold">{premium?.priceNok ?? 99} NOK <span className="text-base font-normal text-slate-400">{t.month}</span></p>
+          <p className="mt-2 text-3xl font-semibold">1 USD</p>
           <p className="mt-4 text-slate-300">{t.premiumBody}</p>
           {paymentsReady ? (
             <Link href="/parent-pay" className="mt-6 inline-flex rounded-xl bg-emerald-500 px-4 py-2 font-semibold text-slate-950">

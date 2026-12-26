@@ -2,31 +2,33 @@ import { Router, type IRouter } from "express";
 import { desc, eq } from "drizzle-orm";
 import { billingInvoicesTable, billingSubscriptionsTable, db, entitlementsTable } from "@workspace/db";
 import { getPlanSnapshot } from "../lib/plan-usage";
-import { isDemoMode, premiumPriceNok, stripeConfigured } from "../lib/app-config";
+import { isDemoMode, stripeConfigured } from "../lib/app-config";
 
 const router: IRouter = Router();
 
 router.get("/billing/catalog", (_req, res) => {
   res.json({
-    currency: "nok",
+    currency: "usd",
     demoMode: isDemoMode() || !stripeConfigured(),
     paymentsReady: stripeConfigured(),
+    priceUsd: 1,
+    freeCreations: 1,
     plans: [
       {
         id: "free",
-        name: "Free",
-        priceNok: 0,
+        name: "Free trial",
+        priceUsd: 0,
         interval: null,
-        generationsPerMonth: Number(process.env.FREE_GENERATIONS_PER_MONTH ?? 3),
+        generationsPerMonth: 1,
         uploadsPerMonth: Number(process.env.FREE_UPLOADS_PER_MONTH ?? 2),
       },
       {
-        id: "premium",
-        name: "Premium",
-        priceNok: premiumPriceNok(),
-        interval: "month",
-        generationsPerMonth: Number(process.env.PREMIUM_GENERATIONS_PER_MONTH ?? 60),
-        uploadsPerMonth: Number(process.env.PREMIUM_UPLOADS_PER_MONTH ?? 40),
+        id: "creation",
+        name: "One creation",
+        priceUsd: 1,
+        interval: null,
+        generationsPerMonth: 1,
+        uploadsPerMonth: 1,
       },
     ],
     providers: ["stripe"],

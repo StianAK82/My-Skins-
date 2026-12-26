@@ -85,6 +85,35 @@ export type GenerationReplay =
   | { state: "FAILED"; safeError: Record<string, unknown> };
 
 export class GenerationEntitlementService {
+  async grantPurchaseCredit(input: {
+    userId: string;
+    checkoutSessionId: string;
+    paymentIntentId?: string | null;
+  }): Promise<void> {
+    const sessionId = input.checkoutSessionId.trim();
+    if (!/^[A-Za-z0-9_]{8,200}$/.test(sessionId)) {
+      throw new Error("Invalid checkout session");
+    }
+    await tx(async (c) => {
+      await c.query(
+        "INSERT INTO entitlement_accounts(user_id) VALUES($1) ON CONFLICT DO NOTHING",
+        [input.userId],
+      );
+      await c.query(
+        `INSERT INTO entitlement_transactions(user_id,credit_type,transaction_type,quantity,source,source_id,idempotency_key,stripe_checkout_session_id,stripe_payment_intent_id,metadata)
+         VALUES($1,'GENERATION_2D','PURCHASE',1,'STRIPE_CHECKOUT',$2,$3,$2,$4,$5)
+         ON CONFLICT (idempotency_key) DO NOTHING`,
+        [
+          input.userId,
+          sessionId,
+          `stripe-checkout:${sessionId}`,
+          input.paymentIntentId ?? null,
+          JSON.stringify({ credits: 1, currency: "usd", amountCents: 100 }),
+        ],
+      );
+    });
+  }
+
   async ensureFreeFirstEntitlement(userId: string): Promise<void> {
     await tx(async (c) => {
       await c.query(

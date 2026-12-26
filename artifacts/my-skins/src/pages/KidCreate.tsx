@@ -143,9 +143,7 @@ export default function KidCreate() {
               </p>
             ) : null}
             <p className="text-xs text-slate-400">{t.robloxNote}</p>
-            <p className="text-xs text-amber-200">
-              To sell on Roblox, a parent needs ID verification or a linked parent account, 80 Robux to upload, a publishing advance, 2-step verification, and Plus or Premium to keep it on sale. Kids should ask a grown-up.
-            </p>
+            <p className="text-xs text-amber-200">{t.robloxNote}</p>
             <div className="flex flex-wrap gap-3">
               <button
                 type="button"

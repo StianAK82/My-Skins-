@@ -110,18 +110,17 @@ router.post("/ai/generate", async (req, res): Promise<void> => {
 
   try {
     await generationEntitlements.ensureFreeFirstEntitlement(getUserId(req));
-    await ensureMonthlyPlanCredits(getUserId(req));
-    const allowance = await assertGenerationAllowance(getUserId(req));
-    if (!allowance.ok) {
+    const credits = await generationEntitlements.getSafeEntitlementSummary(getUserId(req));
+    if (!credits.canGenerate[parsed.data.requestedMode]) {
       res.status(402).json({
         code: "NO_GENERATION_CREDITS",
         requestId,
         generationId: parsed.data.generationId,
-        stage: "plan_limit",
+        stage: "credits",
         retryable: false,
-        message: "You have used this month's AI generations. Upgrade to Premium for more.",
-        diagnosticCode: "MONTHLY_GENERATION_LIMIT",
-        snapshot: allowance.snapshot,
+        message: "This creation costs $1. A grown-up can buy one creation credit.",
+        diagnosticCode: "CREATION_CREDIT_REQUIRED",
+        credits,
       });
       return;
     }
@@ -436,7 +435,7 @@ router.post("/ai/hero-image", async (req, res): Promise<void> => {
             "Tileable, even lighting, no vignette, no border, no text, no watermark.",
           ].join(" ")
         : [
-            "Flat 2D game artwork that will be printed on the front of a Roblox shirt.",
+            "Flat 2D game artwork for a Roblox classic clothing template. Keep the motif inside the printable torso or limb panel, with clean edges that will not cross a seam.",
             `The user's description: ${parsed.data.prompt}.`,
             "IMPORTANT: If the description mentions a piece of clothing (shirt, hoodie, genser, jakke, t-skjorte, bukse, drakt, etc.), do NOT draw the garment itself —",
             "draw ONLY the logo, motif, emblem or graphic that should be printed on that garment, faithfully including every detail mentioned about it.",
@@ -452,7 +451,7 @@ router.post("/ai/hero-image", async (req, res): Promise<void> => {
       prompt: imagePrompt,
       size: isZoneArtwork && zone?.includes("leg") ? "1024x1536" : "1024x1024",
       background: isFabric || isGarment ? "opaque" : "transparent",
-      quality: isZoneArtwork ? "high" : "medium",
+      quality: "high",
       output_format: "png",
     });
 

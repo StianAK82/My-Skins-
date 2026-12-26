@@ -80,26 +80,7 @@ export async function consumeUpload(userId: string): Promise<{ ok: true; snapsho
   return { ok: true, snapshot: await getPlanSnapshot(userId) };
 }
 
-export async function ensureMonthlyPlanCredits(userId: string): Promise<void> {
-  const plan = await getUserPlan(userId);
-  const period = currentPeriod();
-  const quantity = PLAN_LIMITS[plan].generationsPerMonth;
-  const expires = periodEnd();
-  await pool.query(
-    `insert into entitlement_accounts(user_id) values ($1) on conflict do nothing`,
-    [userId],
-  );
-  await pool.query(
-    `insert into entitlement_transactions(user_id,credit_type,transaction_type,quantity,source,source_id,idempotency_key,expires_at,metadata)
-     values ($1,'GENERATION_2D','ADMIN_GRANT',$2,'PLAN_ALLOWANCE',$3,$4,$5,$6)
-     on conflict (idempotency_key) do nothing`,
-    [
-      userId,
-      quantity,
-      `${plan}:${period}`,
-      `plan-allowance:${userId}:${period}:${plan}`,
-      expires.toISOString(),
-      JSON.stringify({ plan, period }),
-    ],
-  );
+export async function ensureMonthlyPlanCredits(_userId: string): Promise<void> {
+  // Pay-per-creation replaced the monthly Premium allowance.
+  // Each account still receives one free first creation from the credit ledger.
 }
