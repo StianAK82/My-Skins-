@@ -98,6 +98,8 @@ PORT=8080 NODE_ENV=production pnpm start
 4. Bind the secrets above.
 5. Publish the app as public so customers can reach it.
 
+The production build writes the studio bundle to `public/client/`. The server serves those files only after checking that the entry script is a browser bundle, and `/api/health` reports that script's hash. A CommonJS file is refused, because Safari stops with `Can't find variable: exports`.
+
 ## Tests
 
 ```bash

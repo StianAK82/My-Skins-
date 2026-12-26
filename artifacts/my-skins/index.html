@@ -74,10 +74,14 @@
             assetUrl: assetUrl || event.filename || "",
           });
           if (event.filename && event.lineno) {
-            fetch(event.filename, { credentials: "same-origin" }).then(function (res) { return res.text(); }).then(function (text) {
-              var line = text.split("\n")[event.lineno - 1] || "";
+            fetch(event.filename, { credentials: "same-origin" }).then(function (res) {
+              return res.text().then(function (text) {
+                return { status: res.status, type: res.headers.get("content-type") || "", text: text };
+              });
+            }).then(function (got) {
+              var line = got.text.split("\n")[event.lineno - 1] || "";
               var pre = document.querySelector("details pre");
-              if (pre) pre.textContent += "\n" + line.slice(Math.max(0, event.colno - 40), event.colno + 40);
+              if (pre) pre.textContent += "\n" + got.status + " " + got.type + " " + got.text.length + " bytes\n" + line.slice(Math.max(0, event.colno - 40), event.colno + 40);
             }).catch(function () {});
           }
         }, true);
