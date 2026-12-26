@@ -14,6 +14,7 @@ export async function generateImageBuffer(
     model: OPENAI_MODELS.image,
     prompt,
     size,
+    quality: "high",
     output_format: "png",
   });
   const base64 = response.data?.[0]?.b64_json ?? "";

@@ -13,7 +13,7 @@ import ParentPay from "@/pages/ParentPay";
 import Sell from "@/pages/Sell";
 import Pricing from "@/pages/Pricing";
 import Account from "@/pages/Account";
-import { PrivacyPage, TermsPage } from "@/pages/Legal";
+import { ContactPage, PrivacyPage, TermsPage } from "@/pages/Legal";
 import { SiteHeader } from "@/components/SiteHeader";
 
 const queryClient = new QueryClient();
@@ -40,6 +40,7 @@ function Router() {
         <Route path="/account" component={Account} />
         <Route path="/terms" component={TermsPage} />
         <Route path="/privacy" component={PrivacyPage} />
+        <Route path="/contact" component={ContactPage} />
         <Route path="/fit-check" component={FitCheck} />
         <Route component={NotFound} />
       </Switch>

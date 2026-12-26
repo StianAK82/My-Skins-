@@ -6,9 +6,8 @@ router.get("/entitlements/generation-summary", async (req, res) => {
   const requestId = String(req.id ?? "request-unknown");
   if (!req.isAuthenticated()) { res.status(401).json(new EntitlementError("AUTH_REQUIRED",requestId,undefined,"authentication",false,"Please sign in to see your skin credits.","SESSION_REQUIRED").toJSON()); return; }
   try {
-    const { ensureMonthlyPlanCredits, getPlanSnapshot } = await import("../lib/plan-usage");
+    const { getPlanSnapshot } = await import("../lib/plan-usage");
     await generationEntitlements.ensureFreeFirstEntitlement(req.user.id);
-    await ensureMonthlyPlanCredits(req.user.id);
     const summary = await generationEntitlements.getSafeEntitlementSummary(req.user.id);
     res.json({ ...summary, plan: await getPlanSnapshot(req.user.id) });
   }

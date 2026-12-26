@@ -20,9 +20,8 @@ export default function Account() {
           <p className="mt-4 text-slate-300">{t.signInRequired}</p>
         ) : (
           <div className="mt-6 space-y-3 text-slate-300">
-            <p>Plan: {state.usage?.plan ?? "free"}</p>
-            <p>AI generations left: {state.usage?.generationsRemaining ?? 0}</p>
-            <p>Uploads left: {state.usage?.uploadsRemaining ?? 0}</p>
+            <p>{t.freeTitle}: 1</p>
+            <p>{t.premiumBody}</p>
             <div className="flex gap-3">
               {state.stripeConfigured ? (
               <button
@@ -35,17 +34,6 @@ export default function Account() {
               ) : (
                 <p className="rounded-xl border border-amber-400/40 bg-amber-400/10 px-4 py-2 text-amber-100">{t.premiumSoon}</p>
               )}
-              <button
-                type="button"
-                className="rounded-xl border border-slate-700 px-4 py-2"
-                onClick={async () => {
-                  const res = await fetch("/api/payments/create-portal-session", { method: "POST", credentials: "include" });
-                  const data = await res.json();
-                  if (data.portalUrl) window.location.href = data.portalUrl;
-                }}
-              >
-                {t.manageBilling}
-              </button>
             </div>
             {state.demoMode ? <p className="text-amber-300">{t.demoBanner}</p> : null}
           </div>

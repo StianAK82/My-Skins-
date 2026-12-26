@@ -13,6 +13,7 @@ export function SiteHeader() {
           <Link href="/account">{t.navAccount}</Link>
           <Link href="/terms">{t.navTerms}</Link>
           <Link href="/privacy">{t.navPrivacy}</Link>
+          <Link href="/contact">{t.navContact}</Link>
           <a className="rounded-lg bg-emerald-500 px-3 py-1.5 font-semibold text-slate-950" href="/api/auth/roblox/login?returnTo=/">{t.login}</a>
         </nav>
       </div>

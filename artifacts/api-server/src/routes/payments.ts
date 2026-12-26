@@ -1,12 +1,12 @@
 import { Router, type IRouter, type Request, type Response } from "express";
-import crypto from "node:crypto";
-import { eq } from "drizzle-orm";
-import { billingSubscriptionsTable, db, userProfilesTable } from "@workspace/db";
 import { pool } from "@workspace/db";
-import { appBaseUrl, premiumPriceNok, stripeConfigured } from "../lib/app-config";
+import { appBaseUrl, stripeConfigured } from "../lib/app-config";
 import { getPlanSnapshot } from "../lib/plan-usage";
+import { generationEntitlements } from "../lib/generation-entitlements";
 import { getStripeClient, stripeWebhookSecret } from "../lib/stripeClient";
-import { normalizeSubscriptionUpdate } from "../lib/billing-lifecycle";
+
+const CREATION_PRICE_CENTS = 100;
+const PAYMENT_SOON = "Betaling kommer snart";
 
 const router: IRouter = Router();
 
@@ -30,75 +30,6 @@ async function ensureStripeCustomer(userId: string, email?: string | null) {
   return customer.id;
 }
 
-async function resolvePremiumPriceId(): Promise<string> {
-  const configured = process.env.STRIPE_PREMIUM_PRICE_ID?.trim();
-  if (configured) return configured;
-  const stripe = getStripeClient();
-  const amount = Math.round(premiumPriceNok() * 100);
-  const products = await stripe.products.search({
-    query: "name:'My Skins Premium' AND active:'true'",
-  });
-  const product =
-    products.data[0] ??
-    (await stripe.products.create({
-      name: "My Skins Premium",
-      description: "Monthly Premium subscription for My Skins.",
-      metadata: { kind: "premium_monthly" },
-    }));
-  const prices = await stripe.prices.list({ product: product.id, active: true, limit: 20 });
-  const match = prices.data.find(
-    (price) => price.unit_amount === amount && price.currency === "nok" && price.recurring?.interval === "month",
-  );
-  const price =
-    match ??
-    (await stripe.prices.create({
-      product: product.id,
-      unit_amount: amount,
-      currency: "nok",
-      recurring: { interval: "month" },
-    }));
-  return price.id;
-}
-
-async function upsertSubscription(input: {
-  userId: string;
-  subscriptionId: string;
-  status: string;
-  currentPeriodEnd: Date | null;
-  customerId?: string | null;
-  cancelAtPeriodEnd?: boolean;
-}) {
-  await db
-    .insert(billingSubscriptionsTable)
-    .values({
-      id: input.subscriptionId,
-      userId: input.userId,
-      providerSubscriptionId: input.subscriptionId,
-      status: input.status,
-      currentPeriodEnd: input.currentPeriodEnd,
-      plan: "premium",
-      provider: "stripe",
-      providerCustomerId: input.customerId ?? null,
-      cancelAtPeriodEnd: Boolean(input.cancelAtPeriodEnd),
-    })
-    .onConflictDoUpdate({
-      target: billingSubscriptionsTable.providerSubscriptionId,
-      set: {
-        status: input.status,
-        currentPeriodEnd: input.currentPeriodEnd,
-        providerCustomerId: input.customerId ?? null,
-        cancelAtPeriodEnd: Boolean(input.cancelAtPeriodEnd),
-      },
-    });
-  const premium = ["active", "trialing", "past_due"].includes(input.status);
-  await db
-    .insert(userProfilesTable)
-    .values({ userId: input.userId, plan: premium ? "premium" : "free" })
-    .onConflictDoUpdate({
-      target: userProfilesTable.userId,
-      set: { plan: premium ? "premium" : "free" },
-    });
-}
 
 router.get("/payments/skin-status", async (req: Request, res: Response): Promise<void> => {
   if (!req.isAuthenticated()) {
@@ -119,8 +50,8 @@ router.get("/payments/skin-status", async (req: Request, res: Response): Promise
     remainingFree: snapshot.uploadsRemaining,
     paidCredits: snapshot.plan === "premium" ? snapshot.uploadsRemaining : 0,
     creditsPerPurchase: 0,
-    priceAmount: Math.round(premiumPriceNok() * 100),
-    priceCurrency: "nok",
+    priceAmount: CREATION_PRICE_CENTS,
+    priceCurrency: "usd",
   });
 });
 
@@ -144,7 +75,7 @@ router.post("/payments/create-checkout-session", async (req: Request, res: Respo
   }
   if (!stripeConfigured()) {
     res.status(503).json({
-      error: "Premium is coming soon. A grown-up can pay when checkout is ready.",
+      error: PAYMENT_SOON,
       comingSoon: true,
     });
     return;
@@ -157,24 +88,30 @@ router.post("/payments/create-checkout-session", async (req: Request, res: Respo
   try {
     const stripe = getStripeClient();
     const customerId = await ensureStripeCustomer(req.user.id, req.user.email);
-    const priceId = await resolvePremiumPriceId();
     const base = appBaseUrl(req);
     const session = await stripe.checkout.sessions.create({
-      mode: "subscription",
+      mode: "payment",
       customer: customerId,
       client_reference_id: req.user.id,
-      customer_email: undefined,
-      line_items: [{ price: priceId, quantity: 1 }],
+      line_items: [{
+        quantity: 1,
+        price_data: {
+          currency: "usd",
+          unit_amount: CREATION_PRICE_CENTS,
+          product_data: {
+            name: "My Skins creation",
+            description: "One skin, clothing item, avatar, or Roblox product.",
+          },
+        },
+      }],
       success_url: `${base}/account?checkout=success`,
       cancel_url: `${base}/pricing?checkout=cancelled`,
-      allow_promotion_codes: true,
-      metadata: { userId: req.user.id, plan: "premium", parentEmail },
-      subscription_data: { metadata: { userId: req.user.id, plan: "premium" } },
+      metadata: { userId: req.user.id, credits: "1", parentEmail },
     });
     await stripe.customers.update(customerId, { email: parentEmail });
     res.json({ checkoutUrl: session.url });
   } catch (error) {
-    req.log.error({ err: error }, "create premium checkout session failed");
+    req.log.error({ err: error }, "create creation checkout session failed");
     res.status(500).json({ error: "Could not start checkout. Try again." });
   }
 });
@@ -186,7 +123,7 @@ router.post("/payments/create-portal-session", async (req: Request, res: Respons
   }
   if (!stripeConfigured()) {
     res.status(503).json({
-      error: "Premium is coming soon. A grown-up can pay when checkout is ready.",
+      error: PAYMENT_SOON,
       comingSoon: true,
     });
     return;
@@ -248,36 +185,14 @@ router.post("/payments/webhook", async (req: Request, res: Response): Promise<vo
     if (event.type === "checkout.session.completed") {
       const session = event.data.object;
       const userId = session.metadata?.userId ?? session.client_reference_id;
-      const subscriptionId = typeof session.subscription === "string" ? session.subscription : session.subscription?.id;
-      if (userId && subscriptionId) {
-        const subscription = await stripe.subscriptions.retrieve(subscriptionId);
-        const normalized = normalizeSubscriptionUpdate(subscription);
-        await upsertSubscription({
+      const paid = session.payment_status === "paid" && session.mode === "payment";
+      const amountOk = session.amount_total === CREATION_PRICE_CENTS && session.currency === "usd";
+      if (userId && paid && amountOk && session.id) {
+        const paymentIntentId = typeof session.payment_intent === "string" ? session.payment_intent : session.payment_intent?.id;
+        await generationEntitlements.grantPurchaseCredit({
           userId,
-          subscriptionId,
-          status: normalized.status,
-          currentPeriodEnd: normalized.currentPeriodEnd,
-          customerId: typeof session.customer === "string" ? session.customer : session.customer?.id,
-          cancelAtPeriodEnd: subscription.cancel_at_period_end,
-        });
-      }
-    }
-    if (
-      event.type === "customer.subscription.updated" ||
-      event.type === "customer.subscription.deleted" ||
-      event.type === "customer.subscription.created"
-    ) {
-      const subscription = event.data.object;
-      const userId = subscription.metadata?.userId;
-      if (userId) {
-        const normalized = normalizeSubscriptionUpdate(subscription);
-        await upsertSubscription({
-          userId,
-          subscriptionId: subscription.id,
-          status: event.type === "customer.subscription.deleted" ? "canceled" : normalized.status,
-          currentPeriodEnd: normalized.currentPeriodEnd,
-          customerId: typeof subscription.customer === "string" ? subscription.customer : subscription.customer?.id,
-          cancelAtPeriodEnd: subscription.cancel_at_period_end,
+          checkoutSessionId: session.id,
+          paymentIntentId,
         });
       }
     }
